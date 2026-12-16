@@ -50,7 +50,7 @@ You need a Mac and Node.js 18+.
 **2. Install**
 
 ```bash
-git clone https://github.com/YOUR_USERNAME/kairo.git
+git clone https://github.com/bhavya0975/kairo.git
 cd kairo
 npm link
 kairo setup
