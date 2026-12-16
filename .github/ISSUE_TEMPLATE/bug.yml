@@ -1,0 +1,24 @@
+name: Bug
+description: Something doesn't work
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you said or typed, what Kairo did, and what you expected.
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of `kairo doctor`
+      render: text
+  - type: input
+    id: setup
+    attributes:
+      label: macOS version, provider and model
+      placeholder: "macOS 26.1, groq / openai/gpt-oss-120b"
+  - type: markdown
+    attributes:
+      value: "**Never paste API keys.** Remove them from any logs first."

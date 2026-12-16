@@ -1,0 +1,50 @@
+{
+  "name": "kairo",
+  "version": "0.1.0",
+  "description": "Open-source, bring-your-own-key AI that controls your Mac by voice or text. Fast computer use, zero dependencies.",
+  "type": "module",
+  "bin": {
+    "kairo": "bin/kairo.js"
+  },
+  "scripts": {
+    "start": "node bin/kairo.js",
+    "doctor": "node bin/kairo.js doctor",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=18.17"
+  },
+  "os": [
+    "darwin"
+  ],
+  "files": [
+    "bin",
+    "src",
+    "web",
+    "README.md",
+    "LICENSE",
+    "NOTICE"
+  ],
+  "keywords": [
+    "ai",
+    "agent",
+    "computer-use",
+    "macos",
+    "automation",
+    "voice",
+    "claude",
+    "openai",
+    "ollama",
+    "open-source"
+  ],
+  "license": "AGPL-3.0-only",
+  "author": "Bhavya Vaghani (Veron Lab)",
+  "homepage": "https://github.com/YOUR_USERNAME/kairo#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/YOUR_USERNAME/kairo.git"
+  },
+  "bugs": {
+    "url": "https://github.com/YOUR_USERNAME/kairo/issues"
+  }
+}

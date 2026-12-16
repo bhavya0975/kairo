@@ -1,0 +1,11 @@
+name: Idea
+description: Suggest something Kairo should do
+labels: [idea]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What should Kairo do?
+      description: Say it the way you'd say it to Kairo.
+    validations:
+      required: true

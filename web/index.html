@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="kairo-token" content="__KAIRO_TOKEN__" />
+  <title>Kairo</title>
+  <link rel="icon" href="logo.svg" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header>
+    <div class="brand"><img src="logo.svg" alt="" width="26" height="26" /> <span>Kairo</span></div>
+    <div class="status"><span id="dot" class="dot"></span><span id="state">idle</span></div>
+    <div class="actions">
+      <button id="newBtn" class="ghost" title="Start a new conversation">New</button>
+      <button id="settingsBtn" class="ghost" title="Settings">Settings</button>
+      <button id="quitBtn" class="ghost" title="Quit Kairo: turns off the voice key until you run kairo again">Quit</button>
+    </div>
+  </header>
+
+  <main id="feed">
+    <section id="empty" class="empty">
+      <div class="label">KAIRO</div>
+      <div class="rule"></div>
+      <h1><span class="mute">Talk to your Mac.</span><br />It does the rest.</h1>
+      <p>Hold Fn anywhere and talk, or type here. Kairo runs on your machine with your own keys.</p>
+      <div class="chips">
+        <button class="chip">Open Safari and search for the weather in Mumbai</button>
+        <button class="chip">Turn on dark mode</button>
+        <button class="chip">Make a new note titled "Ideas" with three startup ideas</button>
+        <button class="chip">Show what's in my Downloads folder</button>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <form id="form">
+      <button type="button" id="mic" class="mic" title="Hold to talk (or press Alt+Space)" aria-label="Voice input">
+        <svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M12 15a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.93V21h2v-2.07A7 7 0 0 0 19 12h-2Z"/></svg>
+      </button>
+      <textarea id="input" rows="1" placeholder="Tell Kairo what to do…" autocomplete="off"></textarea>
+      <button type="submit" id="send" class="primary">Go</button>
+      <button type="button" id="stop" class="danger" hidden>Stop</button>
+    </form>
+    <div class="speak"><label><input type="checkbox" id="speak" /> Read answers aloud</label><span id="hotkeyHint"></span></div>
+    <p class="legal">Kairo is free software under the <a href="https://www.gnu.org/licenses/agpl-3.0.html" target="_blank" rel="noopener">AGPL-3.0</a>, with no warranty. <a href="https://github.com/YOUR_USERNAME/kairo" target="_blank" rel="noopener">Source code</a>.</p>
+  </footer>
+
+  <dialog id="settings">
+    <form method="dialog" id="settingsForm">
+      <h2>Settings</h2>
+      <label>Provider <select id="provider"></select></label>
+      <label>Model <input id="model" placeholder="model id" /></label>
+      <label id="baseUrlRow">Base URL <input id="baseUrl" placeholder="https://…/v1" /></label>
+      <label>API key <input id="apiKey" type="password" placeholder="leave empty to keep the saved key" autocomplete="off" /></label>
+      <p class="hint" id="keyHint"></p>
+      <label>Voice key: Groq, free (for the shortcut) <input id="voiceKey" type="password" placeholder="gsk_… (leave empty to keep the saved key)" autocomplete="off" /></label>
+      <p class="hint" id="voiceHint"></p>
+      <label class="row"><input type="checkbox" id="confirmRisky" /> Ask before running AppleScript or shell commands</label>
+      <p class="hint">Keys are stored in your macOS Keychain (not in any file) and sent only to the provider you pick.</p>
+      <div class="dialog-actions">
+        <button value="cancel" class="ghost">Cancel</button>
+        <button id="saveSettings" value="save" class="primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <template id="confirmTpl">
+    <div class="msg confirm">
+      <div class="confirm-title"></div>
+      <pre></pre>
+      <div class="confirm-actions">
+        <button class="primary allow">Allow</button>
+        <button class="ghost deny">Deny</button>
+      </div>
+    </div>
+  </template>
+
+  <script src="app.js" type="module"></script>
+</body>
+</html>
