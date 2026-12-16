@@ -23,11 +23,38 @@ function el(tag, cls, text) {
   if (text != null) e.textContent = text;
   return e;
 }
+// Tiny safe markdown: **bold** and `code`, built with DOM nodes (no innerHTML).
+function rich(cls, text) {
+  const e = el('div', cls);
+  for (const part of String(text).split(/(\*\*[^*\n]+\*\*|`[^`\n]+`)/)) {
+    if (!part) continue;
+    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) e.append(el('strong', null, part.slice(2, -2)));
+    else if (part.startsWith('`') && part.endsWith('`') && part.length > 2) e.append(el('code', null, part.slice(1, -1)));
+    else e.append(document.createTextNode(part));
+  }
+  return e;
+}
 function add(node) {
   $('empty')?.remove();
-  feed.append(node);
+  const w = $('working');
+  if (w && node !== w) feed.insertBefore(node, w);
+  else feed.append(node);
   feed.scrollTop = feed.scrollHeight;
   return node;
+}
+// "Working…" indicator: animated bars + live label, always last in the feed.
+function setWorking(on, label) {
+  let w = $('working');
+  if (!on) return w?.remove();
+  if (!w) {
+    w = el('div', 'working');
+    w.id = 'working';
+    const bars = el('span', 'bars');
+    for (let i = 0; i < 4; i++) bars.append(el('i'));
+    w.append(bars, el('span', 'label', 'Thinking'));
+    add(w);
+  }
+  if (label) w.querySelector('.label').textContent = label;
 }
 function short(obj) {
   const s = Object.entries(obj || {})
@@ -43,8 +70,11 @@ const events = new EventSource(`/api/events?token=${token}`);
 events.addEventListener('status', (e) => {
   const { state } = JSON.parse(e.data);
   $('state').textContent = state;
-  $('dot').className = 'dot' + (state === 'idle' ? '' : state.startsWith('waiting') ? ' wait' : ' busy');
-  setRunning(state !== 'idle');
+  const busy = state !== 'idle';
+  $('dot').className = 'dot' + (!busy ? '' : state.startsWith('waiting') ? ' wait' : ' busy');
+  $('statusPill').classList.toggle('busy', busy);
+  setRunning(busy);
+  setWorking(busy && !state.startsWith('waiting'), busy ? state.charAt(0).toUpperCase() + state.slice(1) : '');
 });
 events.addEventListener('user', (e) => {
   const { text, source } = JSON.parse(e.data);
@@ -53,12 +83,12 @@ events.addEventListener('user', (e) => {
 });
 events.addEventListener('assistant', (e) => {
   const { text, final } = JSON.parse(e.data);
-  if (!final) add(el('div', 'msg assistant', text));
+  if (!final) add(rich('msg assistant', text));
 });
 events.addEventListener('tool', (e) => {
   const { id, name, args } = JSON.parse(e.data);
   const row = el('div', 'step');
-  row.append(el('span', 'name', `› ${name}`), el('span', 'args', short(args)));
+  row.append(el('span', 'name', name), el('span', 'args', short(args)));
   steps.set(id, row);
   add(row);
 });
@@ -80,17 +110,19 @@ events.addEventListener('tool_result', (e) => {
 });
 events.addEventListener('done', (e) => {
   const { text, steps: n, seconds } = JSON.parse(e.data);
-  const m = el('div', 'msg assistant final', text || 'Done.');
+  setWorking(false);
+  const m = rich('msg assistant final', text || 'Done.');
   m.append(el('span', 'meta', `${n} steps · ${seconds}s`));
   add(m);
   if ($('speak').checked && text && 'speechSynthesis' in window) {
     speechSynthesis.cancel();
-    speechSynthesis.speak(new SpeechSynthesisUtterance(text));
+    speechSynthesis.speak(new SpeechSynthesisUtterance(text.replace(/[*`]/g, '')));
   }
 });
 events.addEventListener('error', (e) => {
   if (!e.data) return; // connection hiccup, EventSource retries by itself
   const { message } = JSON.parse(e.data);
+  setWorking(false);
   add(el('div', 'msg error', message));
 });
 events.addEventListener('confirm', (e) => {
@@ -112,6 +144,10 @@ function setRunning(on) {
   running = on;
   $('send').hidden = on;
   $('stop').hidden = !on;
+  syncSend();
+}
+function syncSend() {
+  $('send').disabled = !input.value.trim();
 }
 
 // ---------- sending tasks ----------
@@ -145,15 +181,20 @@ input.addEventListener('keydown', (e) => {
 });
 function autosize() {
   input.style.height = 'auto';
-  input.style.height = Math.min(input.scrollHeight, 160) + 'px';
+  input.style.height = Math.min(input.scrollHeight, 180) + 'px';
+  syncSend();
 }
 input.addEventListener('input', autosize);
-document.querySelectorAll('.chip').forEach((c) => (c.onclick = () => submit(c.textContent)));
+document.querySelectorAll('.chip').forEach((c) => (c.onclick = () => submit(c.textContent.trim())));
 $('quitBtn').onclick = async () => {
   if (!confirm('Quit Kairo? The voice key stops working until you run "kairo" again.')) return;
   await api('/api/quit', {}).catch(() => {});
   events.close();
-  document.body.replaceChildren(el('main', 'empty', 'Kairo has quit. Run "kairo" in your terminal to start it again.'));
+  const q = el('div', 'quit');
+  q.append(el('h2', null, 'Kairo has quit.'), el('p', null, 'Run "kairo" in your terminal to start it again.'));
+  const m = el('main');
+  m.append(q);
+  document.body.replaceChildren(m);
 };
 $('stop').onclick = () => api('/api/stop', {}).catch(() => {});
 $('newBtn').onclick = async () => {
@@ -247,7 +288,7 @@ function renderHotkeyHint() {
           ? ` · Press ${key} anywhere to type a task (add a free Groq key in Settings to talk instead)`
           : '';
   if (hk?.warning && !document.getElementById('globeWarn')) {
-    const w = el('div', 'msg error', hk.warning);
+    const w = el('div', 'msg notice', hk.warning);
     w.id = 'globeWarn';
     feed.prepend(w); // keep the welcome screen visible
   }
@@ -301,5 +342,6 @@ dlg.addEventListener('close', async () => {
   }
 });
 
+syncSend();
 loadConfig().catch((err) => add(el('div', 'msg error', `Could not load config: ${err.message}`)));
 input.focus();

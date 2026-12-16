@@ -10,10 +10,10 @@
 </head>
 <body>
   <header>
-    <div class="brand"><img src="logo.svg" alt="" width="26" height="26" /> <span>Kairo</span></div>
-    <div class="status"><span id="dot" class="dot"></span><span id="state">idle</span></div>
+    <div class="brand"><img src="logo.svg" alt="" width="28" height="28" /> <span>Kairo</span></div>
+    <div class="status" id="statusPill"><span id="dot" class="dot"></span><span id="state">idle</span></div>
     <div class="actions">
-      <button id="newBtn" class="ghost" title="Start a new conversation">New</button>
+      <button id="newBtn" class="ghost" title="Start a new conversation">New chat</button>
       <button id="settingsBtn" class="ghost" title="Settings">Settings</button>
       <button id="quitBtn" class="ghost" title="Quit Kairo: turns off the voice key until you run kairo again">Quit</button>
     </div>
@@ -21,44 +21,63 @@
 
   <main id="feed">
     <section id="empty" class="empty">
+      <div class="orb-hero" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
       <div class="label">KAIRO</div>
       <div class="rule"></div>
       <h1><span class="mute">Talk to your Mac.</span><br />It does the rest.</h1>
-      <p>Hold Fn anywhere and talk, or type here. Kairo runs on your machine with your own keys.</p>
+      <p>Hold Fn anywhere and talk, or type below. Kairo runs on your machine with your own keys.</p>
       <div class="chips">
-        <button class="chip">Open Safari and search for the weather in Mumbai</button>
-        <button class="chip">Turn on dark mode</button>
-        <button class="chip">Make a new note titled "Ideas" with three startup ideas</button>
-        <button class="chip">Show what's in my Downloads folder</button>
+        <button class="chip"><span>Open Safari and search for the weather in Mumbai</span></button>
+        <button class="chip"><span>Turn on dark mode</span></button>
+        <button class="chip"><span>Make a new note titled "Ideas" with three startup ideas</span></button>
+        <button class="chip"><span>Show what's in my Downloads folder</span></button>
       </div>
     </section>
   </main>
 
   <footer>
     <form id="form">
-      <button type="button" id="mic" class="mic" title="Hold to talk (or press Alt+Space)" aria-label="Voice input">
-        <svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M12 15a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.93V21h2v-2.07A7 7 0 0 0 19 12h-2Z"/></svg>
-      </button>
-      <textarea id="input" rows="1" placeholder="Tell Kairo what to do…" autocomplete="off"></textarea>
-      <button type="submit" id="send" class="primary">Go</button>
-      <button type="button" id="stop" class="danger" hidden>Stop</button>
+      <div class="composer">
+        <button type="button" id="mic" class="mic" title="Talk (Alt+Space)" aria-label="Voice input">
+          <svg viewBox="0 0 24 24" width="19" height="19"><path fill="currentColor" d="M12 15a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.93V21h2v-2.07A7 7 0 0 0 19 12h-2Z"/></svg>
+        </button>
+        <textarea id="input" rows="1" placeholder="Tell Kairo what to do…" autocomplete="off"></textarea>
+        <button type="submit" id="send" class="send" title="Run (Enter)" aria-label="Run">
+          <svg viewBox="0 0 24 24" width="18" height="18"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M12 19V5M5.5 11.5 12 5l6.5 6.5"/></svg>
+        </button>
+        <button type="button" id="stop" class="send stop" title="Stop (Esc)" aria-label="Stop" hidden>
+          <svg viewBox="0 0 24 24" width="14" height="14"><rect x="5" y="5" width="14" height="14" rx="2.5" fill="currentColor"/></svg>
+        </button>
+      </div>
     </form>
-    <div class="speak"><label><input type="checkbox" id="speak" /> Read answers aloud</label><span id="hotkeyHint"></span></div>
-    <p class="legal">Kairo is free software under the <a href="https://www.gnu.org/licenses/agpl-3.0.html" target="_blank" rel="noopener">AGPL-3.0</a>, with no warranty. <a href="https://github.com/bhavya0975/kairo" target="_blank" rel="noopener">Source code</a>.</p>
+    <div class="subbar">
+      <label class="toggle"><input type="checkbox" id="speak" /><span class="track"></span> Read answers aloud</label>
+      <span id="hotkeyHint"></span>
+      <span class="legal">Free software, <a href="https://www.gnu.org/licenses/agpl-3.0.html" target="_blank" rel="noopener">AGPL-3.0</a>, no warranty · <a href="https://github.com/bhavya0975/kairo" target="_blank" rel="noopener">Source</a></span>
+    </div>
   </footer>
 
   <dialog id="settings">
     <form method="dialog" id="settingsForm">
       <h2>Settings</h2>
-      <label>Provider <select id="provider"></select></label>
-      <label>Model <input id="model" placeholder="model id" /></label>
-      <label id="baseUrlRow">Base URL <input id="baseUrl" placeholder="https://…/v1" /></label>
-      <label>API key <input id="apiKey" type="password" placeholder="leave empty to keep the saved key" autocomplete="off" /></label>
-      <p class="hint" id="keyHint"></p>
-      <label>Voice key: Groq, free (for the shortcut) <input id="voiceKey" type="password" placeholder="gsk_… (leave empty to keep the saved key)" autocomplete="off" /></label>
-      <p class="hint" id="voiceHint"></p>
-      <label class="row"><input type="checkbox" id="confirmRisky" /> Ask before running AppleScript or shell commands</label>
-      <p class="hint">Keys are stored in your macOS Keychain (not in any file) and sent only to the provider you pick.</p>
+      <p class="sub">Keys live in your macOS Keychain, never in a file. They go only to the provider you pick.</p>
+      <div class="group">
+        <div class="group-title">Brain</div>
+        <label>Provider <select id="provider"></select></label>
+        <label>Model <input id="model" placeholder="model id" /></label>
+        <label id="baseUrlRow">Base URL <input id="baseUrl" placeholder="https://…/v1" /></label>
+        <label>API key <input id="apiKey" type="password" placeholder="Leave empty to keep the saved key" autocomplete="off" /></label>
+        <p class="hint" id="keyHint"></p>
+      </div>
+      <div class="group">
+        <div class="group-title">Voice</div>
+        <label>Groq key, free (for the shortcut) <input id="voiceKey" type="password" placeholder="gsk_… (leave empty to keep the saved key)" autocomplete="off" /></label>
+        <p class="hint" id="voiceHint"></p>
+      </div>
+      <div class="group">
+        <div class="group-title">Safety</div>
+        <label class="toggle row"><input type="checkbox" id="confirmRisky" /><span class="track"></span> Ask before running AppleScript or shell commands</label>
+      </div>
       <div class="dialog-actions">
         <button value="cancel" class="ghost">Cancel</button>
         <button id="saveSettings" value="save" class="primary">Save</button>
