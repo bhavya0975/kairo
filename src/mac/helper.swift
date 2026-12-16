@@ -27,11 +27,15 @@
 //   hide                   hide the orb (or shrink it back to the idle pill when the pill is on)
 //   pill on|off [hint]     keep a small pill on screen all the time; hint shows on hover
 //   sound <name>           play a system sound quietly (Tink, Pop, Glass…)
+//   wake on|off|pause|resume   "Hey Kairo": on-device, always-on listening for Kairo's name
+//
+// Wake word lines on stdout: wake (name heard) · wake-text <request> · wake-cancel · wake-error <message>
 //
 // It exits when stdin closes (that is, when Kairo quits).
 import AVFoundation
 import Carbon
 import Cocoa
+import Speech
 import Vision
 
 setvbuf(stdout, nil, _IOLBF, 0)
@@ -732,6 +736,272 @@ final class Overlay {
 
 let overlay = Overlay()
 
+// MARK: - "Hey Kairo": always-on wake word with Apple's on-device speech recognition
+// Audio never leaves the Mac: if on-device recognition is unavailable, the feature stays off.
+// Only the words after "Kairo" are sent to Kairo; everything else is discarded right away.
+
+let debugOn = ProcessInfo.processInfo.environment["KAIRO_DEBUG"] != nil
+func dbg(_ s: String) { if debugOn { fputs("[helper] \(s)\n", stderr) } }
+
+final class WakeListener {
+  let engine = AVAudioEngine()
+  var recognizer: SFSpeechRecognizer?
+  var request: SFSpeechAudioBufferRecognitionRequest?
+  var task: SFSpeechRecognitionTask?
+  var enabled = false
+  var paused = false
+  var tapInstalled = false
+  var armed = false  // name heard, collecting the request
+  var carried = false  // armed from the previous pass: everything heard now is the request
+  var armedAt = Date()
+  var command = ""
+  var lastChange = Date()
+  var startedAt = Date()
+  var generation = 0
+  var timer: Timer?
+  // Audio of the current pass, so the request can go to Whisper for accuracy.
+  // Only audio from the name onward is ever written out; the rest is dropped with the pass.
+  let audioQ = DispatchQueue(label: "kairo.wake.audio")
+  var buffers: [AVAudioPCMBuffer] = []
+  var passSeconds: Double = 0
+  var nameAt: Double = -1  // seconds into the pass where the name started
+  // How on-device recognition tends to spell "Kairo".
+  let names = ["kairo", "cairo", "kyro", "kiro", "kairos", "kyra", "kero", "cairo's", "kairo's", "chiro", "kyron", "gyro", "kairoh"]
+
+  func enable() {
+    enabled = true
+    dbg("wake: enable, speech auth status \(SFSpeechRecognizer.authorizationStatus().rawValue)")
+    SFSpeechRecognizer.requestAuthorization { status in
+      dbg("wake: auth callback \(status.rawValue)")
+      DispatchQueue.main.async {
+        guard status == .authorized else {
+          emit("wake-error Speech recognition is off for this app. Allow it in System Settings > Privacy & Security > Speech Recognition, then restart Kairo.")
+          return
+        }
+        withMicrophone { self.startEngine() }
+      }
+    }
+  }
+
+  func pickRecognizer() -> SFSpeechRecognizer? {
+    let forced = ProcessInfo.processInfo.environment["KAIRO_WAKE_LOCALE"].map { [$0] } ?? []
+    // US English hears the name "Kairo" best (it honours contextual strings); Whisper handles the request itself.
+    for id in forced + ["en-US", Locale.current.identifier, "en-GB", "en-IN"] {
+      if let r = SFSpeechRecognizer(locale: Locale(identifier: id)), r.supportsOnDeviceRecognition { return r }
+    }
+    return nil
+  }
+
+  func startEngine() {
+    guard enabled, !engine.isRunning else { return }
+    recognizer = recognizer ?? pickRecognizer()
+    dbg("wake: recognizer \(recognizer?.locale.identifier ?? "none")")
+    guard recognizer != nil else {
+      emit("wake-error On-device speech is not available. Turn on Dictation once in System Settings > Keyboard so macOS downloads it.")
+      return
+    }
+    let input = engine.inputNode
+    if !tapInstalled {
+      input.installTap(onBus: 0, bufferSize: 2048, format: input.outputFormat(forBus: 0)) { [weak self] buf, _ in
+        guard let self else { return }
+        self.request?.append(buf)
+        if let c = Self.copy(buf) {
+          self.audioQ.async {
+            self.buffers.append(c)
+            self.passSeconds += Double(c.frameLength) / c.format.sampleRate
+            if self.buffers.count > 1400 { self.buffers.removeFirst(200) }  // hard cap, about a minute
+          }
+        }
+      }
+      tapInstalled = true
+    }
+    engine.prepare()
+    do { try engine.start() } catch {
+      emit("wake-error Could not start the microphone for Hey Kairo: \(error.localizedDescription)")
+      return
+    }
+    dbg("wake: engine running")
+    begin()
+    if timer == nil {
+      timer = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self] _ in self?.tick() }
+    }
+  }
+
+  /// Starts a fresh recognition pass (forgets everything heard so far).
+  /// keepArmed: the name was just said and the person paused: the next words are the request.
+  func begin(keepArmed: Bool = false) {
+    task?.cancel()
+    generation += 1
+    let gen = generation
+    let req = SFSpeechAudioBufferRecognitionRequest()
+    req.shouldReportPartialResults = true
+    req.requiresOnDeviceRecognition = true
+    req.contextualStrings = ["Kairo", "Hey Kairo", "Okay Kairo"]
+    if #available(macOS 13, *) { req.addsPunctuation = true }
+    // Pre-roll: carry the last 1.5 s into the new pass, so a sentence that starts while the
+    // recognizer restarts ("Hey Kairo…") is not cut off.
+    let preroll: [AVAudioPCMBuffer] = audioQ.sync {
+      var keep: [AVAudioPCMBuffer] = []
+      var secs: Double = 0
+      for b in buffers.reversed() {
+        secs += Double(b.frameLength) / b.format.sampleRate
+        keep.insert(b, at: 0)
+        if secs >= 1.5 { break }
+      }
+      buffers = keep
+      passSeconds = secs
+      return keep
+    }
+    for b in preroll { req.append(b) }
+    request = req
+    armed = keepArmed
+    carried = keepArmed
+    command = ""
+    nameAt = keepArmed ? 0 : -1
+    startedAt = Date()
+    lastChange = Date()
+    task = recognizer?.recognitionTask(with: req) { [weak self] result, error in
+      DispatchQueue.main.async {
+        guard let self, gen == self.generation, !self.paused else { return }
+        if let r = result {
+          dbg("wake: heard \"\(r.bestTranscription.formattedString.suffix(80))\"")
+          self.heard(r.bestTranscription.formattedString, r.bestTranscription.segments)
+          if r.isFinal { self.finish() }
+        } else if let error {
+          dbg("wake: pass ended \(error.localizedDescription)")
+          // Recognition ends now and then (timeouts, silence): just start again.
+          DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { if gen == self.generation { self.begin() } }
+        }
+      }
+    }
+  }
+
+  /// Finds the name; returns the text after it.
+  func afterName(_ text: String) -> String? {
+    let lower = text.lowercased()
+    var best: Range<String.Index>?
+    for n in names {
+      var from = lower.startIndex
+      while let r = lower.range(of: n, range: from..<lower.endIndex) {
+        let beforeOk = r.lowerBound == lower.startIndex || !lower[lower.index(before: r.lowerBound)].isLetter
+        let afterOk = r.upperBound == lower.endIndex || !lower[r.upperBound].isLetter
+        if beforeOk && afterOk, best == nil || r.lowerBound < best!.lowerBound { best = r }
+        from = r.upperBound
+      }
+    }
+    guard let b = best else { return nil }
+    let offset = lower.distance(from: lower.startIndex, to: b.upperBound)
+    let rest = String(text.dropFirst(offset))
+    return rest.trimmingCharacters(in: CharacterSet(charactersIn: " ,.!?:;-").union(.whitespacesAndNewlines))
+  }
+
+  func heard(_ text: String, _ segments: [SFTranscriptionSegment]) {
+    if carried && afterName(text) == nil {
+      let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+      if t != command { command = t; lastChange = Date() }
+      return
+    }
+    if let rest = afterName(text) {
+      if !armed || carried {
+        armed = true
+        carried = false
+        armedAt = Date()
+        emit("wake")
+        // Where the name starts: from word timings when given, else about 2 s before now.
+        let seg = segments.first { names.contains($0.substring.lowercased().trimmingCharacters(in: .punctuationCharacters)) }
+        let now = audioQ.sync { passSeconds }
+        nameAt = (seg?.timestamp ?? 0) > 0 ? max(0, seg!.timestamp - 0.3) : max(0, now - 2.0)
+      }
+      if rest != command { command = rest; lastChange = Date() }
+    }
+  }
+
+  func tick() {
+    guard enabled, !paused, engine.isRunning else { return }
+    let quiet = Date().timeIntervalSince(lastChange)
+    if armed {
+      if !command.isEmpty && quiet > 1.6 { finish() }
+      else if command.isEmpty && Date().timeIntervalSince(armedAt) > 6 { emit("wake-cancel"); begin() }
+    } else if Date().timeIntervalSince(startedAt) > 45 {
+      begin()  // keep each pass short: lower memory, nothing kept for long
+    }
+  }
+
+  func finish() {
+    // Name said, then a pause: keep listening for the request in a new pass.
+    if armed && command.isEmpty && Date().timeIntervalSince(armedAt) < 6 { return begin(keepArmed: true) }
+    if armed {
+      let c = command.trimmingCharacters(in: .whitespacesAndNewlines)
+      if c.isEmpty {
+        emit("wake-cancel")
+      } else {
+        if let path = writeRequestAudio() { emit("wake-audio \(path)") }
+        emit("wake-text \(c)")
+      }
+    }
+    begin()
+  }
+
+  static func copy(_ b: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
+    guard let c = AVAudioPCMBuffer(pcmFormat: b.format, frameCapacity: b.frameLength), let src = b.floatChannelData, let dst = c.floatChannelData else { return nil }
+    c.frameLength = b.frameLength
+    for ch in 0..<Int(b.format.channelCount) { memcpy(dst[ch], src[ch], Int(b.frameLength) * MemoryLayout<Float>.size) }
+    return c
+  }
+
+  /// Writes the audio from the name to now as a WAV (16-bit), for Whisper. Nothing before the name.
+  func writeRequestAudio() -> String? {
+    let t0 = max(0, nameAt)
+    let path = NSTemporaryDirectory() + "kairo-wake-\(getpid())-\(Int(Date().timeIntervalSince1970 * 1000)).wav"
+    return audioQ.sync { () -> String? in
+      guard let fmt = buffers.first?.format else { return nil }
+      let settings: [String: Any] = [
+        AVFormatIDKey: Int(kAudioFormatLinearPCM), AVSampleRateKey: fmt.sampleRate,
+        AVNumberOfChannelsKey: Int(fmt.channelCount), AVLinearPCMBitDepthKey: 16,
+        AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false,
+      ]
+      guard let file = try? AVAudioFile(forWriting: URL(fileURLWithPath: path), settings: settings, commonFormat: .pcmFormatFloat32, interleaved: false) else { return nil }
+      var pos: Double = 0
+      var wrote = false
+      for b in buffers {
+        let dur = Double(b.frameLength) / fmt.sampleRate
+        if pos + dur >= t0 {
+          try? file.write(from: b)
+          wrote = true
+        }
+        pos += dur
+      }
+      return wrote ? path : nil
+    }
+  }
+
+  func pause() {
+    guard enabled, !paused else { return }
+    paused = true
+    generation += 1
+    task?.cancel()
+    task = nil
+    request = nil
+    engine.stop()
+  }
+
+  func resume() {
+    guard enabled, paused else { return }
+    paused = false
+    startEngine()
+  }
+
+  func disable() {
+    pause()
+    enabled = false
+    paused = false
+    timer?.invalidate()
+    timer = nil
+  }
+}
+
+let wake = WakeListener()
+
 // MARK: - Microphone permission
 
 func withMicrophone(_ go: @escaping () -> Void) {
@@ -762,6 +1032,14 @@ func handle(_ line: String) {
     overlay.draw(parts[1...].joined(separator: " "))
   case "clear-draw":
     overlay.clear()
+  case "wake" where parts.count >= 2:
+    switch parts[1] {
+    case "on": wake.enable()
+    case "off": wake.disable()
+    case "pause": wake.pause()
+    case "resume": wake.resume()
+    default: break
+    }
   case "stop-record":
     recorder.stop()
   case "cancel-record":

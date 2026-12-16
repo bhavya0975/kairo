@@ -33,6 +33,8 @@ I think it belongs to everyone, so I built it in the open. Read every line, run 
 
 **Made to share.** Every finished task has a *Share this* button: *"I told my Mac '…' and Kairo did it in 4s."*
 
+**Hey Kairo.** Turn on always-listening and just say *"Hey Kairo, open Notes and…"*. Apple's on-device speech listens for the name. Nothing leaves your Mac until you say "Kairo", and then only the words after it go out. *"Kairo, stop"* interrupts a task. You can switch it on in the onboarding or with the toggle under the input.
+
 **Always there.** A tiny glass pill sits at the bottom of your screen, like Wispr Flow. Click it to talk. It springs open into a bubble with a liquid orb that moves with your voice, then shows each step: *Opening Safari*, *Typing*, *Done*.
 
 **It sees your screen.** Every request carries what you're looking at: the front app, the window and any text you selected. So *"summarize this"* or *"reply to this nicely"* just works. When it needs more, Kairo reads the whole screen with Apple's on-device text recognition. That works for any app, web page, PDF or video frame, even with text-only models, and nothing leaves your Mac for it.
@@ -75,6 +77,7 @@ kairo setup
 | Accessibility | Read the screen, click, type, watch the Control key |
 | Screen Recording | Screenshots, when text isn't enough |
 | Microphone | Your voice. macOS asks the first time |
+| Speech Recognition | Only for "Hey Kairo" (on-device). macOS asks when you turn it on |
 
 Restart the terminal afterwards.
 
@@ -93,6 +96,7 @@ The first time, Kairo asks a few questions about you. Then double-tap **Control*
 
 | Do this | What happens |
 |---|---|
+| **"Hey Kairo, …"** | With Hey Kairo on: just say it |
 | **Double-tap Control**, talk | Hands-free. It runs when you go quiet |
 | **Click the pill** | Same as the double-tap |
 | **Hold Control**, talk, let go | Push-to-talk |
@@ -139,6 +143,7 @@ Change them in `kairo setup`, in the web app, or with environment variables (a `
 | `KAIRO_HOTKEY` | `control` (default) · `option` · `command` · `fn` · `right_option` · `ctrl+alt+k` · `off` |
 | `KAIRO_TAPS` | Taps that start talking: `2` (default; `3` for fn) |
 | `KAIRO_PILL` | `on` (default) · `off` hides the pill when Kairo is idle |
+| `KAIRO_WAKE` | `true`: always listen for "Hey Kairo" (on-device). Default off, opt-in |
 | `KAIRO_CONVERSE` | `true` (default): listen for a follow-up after a spoken answer · `false` |
 | `KAIRO_SPEAK` | `kokoro` (default, open source, local) · `say` (macOS voice) · `off` |
 | `KAIRO_TTS_VOICE` | Kokoro voice: `af_heart` (default), `af_bella`, `am_michael`, `bf_emma`, `bm_george`… |

@@ -271,6 +271,7 @@ async function loadConfig() {
   renderHotkeyHint();
   loadHealth();
   $('speak').checked = config.speak !== 'off';
+  $('wake').checked = Boolean(config.wake);
   memory = await api('/api/memory').catch(() => ({ profile: {}, facts: [], stats: {} }));
   renderPersonal();
   if (!memory.onboarded) openOnboarding();
@@ -282,6 +283,10 @@ function renderHotkeyHint() {
   const solo = hk && !hk.combo.includes('+');
   $('hotkeyHint').textContent = !hk
     ? ''
+    : config.wake && hk.wakeError
+      ? `Hey Kairo is off: ${hk.wakeError}`
+      : config.wake && hk.active
+        ? `Say "Hey Kairo, …" or ${hk.shortcut.toLowerCase()}`
     : hk.error
       ? `Shortcut off: ${hk.error}`
       : hk.active && hk.voice
@@ -355,6 +360,14 @@ function syncSpeakFields() {
   $('ttsHint').textContent = mode === 'kokoro' ? TTS_STATUS[config.ttsStatus] || '' : mode === 'say' ? 'Uses the voice built into macOS.' : '';
 }
 $('speakMode').onchange = syncSpeakFields;
+$('wake').onchange = async () => {
+  try {
+    config = { ...config, ...(await api('/api/config', { wake: $('wake').checked })) };
+    renderHotkeyHint();
+  } catch (err) {
+    add(el('div', 'msg error', err.message));
+  }
+};
 // Quick toggle under the input: on = the engine picked in Settings (Kokoro by default).
 $('speak').onchange = async () => {
   try {
@@ -459,6 +472,7 @@ async function obShortcut() {
   $('obShortcutText').textContent = `${hk.shortcut || 'Double-tap control'} anywhere and talk. Or click the little pill at the bottom of your screen. I stop listening when you go quiet.`;
   keyCaps($('obKeys'));
   $('obVoiceKey').hidden = Boolean(config.voice);
+  $('obWake').checked = true; // suggested on; the person decides here
   const { checks } = await api('/api/health').catch(() => ({ checks: [] }));
   $('obChecks').replaceChildren(
     ...checks.filter((c) => c.id !== 'voice').map((c) => {
@@ -506,7 +520,9 @@ $('obNext').onclick = async () => {
   try {
     memory = await api('/api/memory', { profile, onboarded: true });
     const groq = $('obGroq').value.trim();
-    if (groq) config = await api('/api/config', { voiceKey: groq });
+    const wakeOn = $('obWake').checked;
+    if (groq || wakeOn !== Boolean(config.wake)) config = await api('/api/config', { voiceKey: groq || undefined, wake: wakeOn });
+    $('wake').checked = Boolean(config.wake);
   } catch (err) {
     add(el('div', 'msg error', err.message));
   }

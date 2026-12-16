@@ -19,6 +19,7 @@ const INFO_PLIST = `<?xml version="1.0" encoding="UTF-8"?>
 <key>CFBundleIdentifier</key><string>dev.kairo.helper</string>
 <key>CFBundleName</key><string>Kairo</string>
 <key>NSMicrophoneUsageDescription</key><string>Kairo listens when you press its shortcut so you can speak tasks.</string>
+<key>NSSpeechRecognitionUsageDescription</key><string>With "Hey Kairo" on, Kairo listens for its name on this Mac, without sending audio anywhere.</string>
 </dict></plist>
 `;
 
@@ -94,7 +95,10 @@ export async function startHelper(combo, onKey) {
   const argv = hk.mode === 'mod' ? ['mod', hk.key] : ['combo', String(hk.keyCode), String(hk.mods)];
   const child = spawn(bin, argv, { stdio: ['pipe', 'pipe', 'pipe'] });
   let stderr = '';
-  child.stderr.on('data', (d) => (stderr += d));
+  child.stderr.on('data', (d) => {
+    stderr += d;
+    if (process.env.KAIRO_DEBUG) process.stderr.write(String(d));
+  });
   let recording = null; // { resolve, reject }
   const ocrWaiting = new Map(); // id -> resolve
   let ocrId = 0;
@@ -107,7 +111,10 @@ export async function startHelper(combo, onKey) {
   await new Promise((resolve, reject) => {
     lines.on('line', (line) => {
       if (line === 'ready') return resolve();
-      if (['down', 'up', 'cancel', 'hotkey', 'click'].includes(line)) return onKey(line);
+      if (['down', 'up', 'cancel', 'hotkey', 'click', 'wake', 'wake-cancel'].includes(line)) return onKey(line);
+      if (line.startsWith('wake-text ')) return onKey('wake-text', line.slice(10));
+      if (line.startsWith('wake-audio ')) return onKey('wake-audio', line.slice(11));
+      if (line.startsWith('wake-error ')) return onKey('wake-error', line.slice(11));
       if (line.startsWith('ocr-result ')) {
         const [, id, json] = line.match(/^ocr-result (\S+) (.*)$/) || [];
         const done = ocrWaiting.get(id);
@@ -173,6 +180,8 @@ export async function startHelper(combo, onKey) {
     /** Draw on screen: { items: [{type, x, y, w, h, x2, y2, label}], seconds }. Screen points. */
     draw: (spec) => send(`draw ${JSON.stringify(spec)}`),
     clearDraw: () => send('clear-draw'),
+    /** "Hey Kairo" always-on listening: 'on' | 'off' | 'pause' | 'resume'. */
+    wake: (cmd) => send(`wake ${cmd}`),
     /** Keep the small pill on screen all the time (like Wispr Flow). */
     pill: (on, hint = '') => send(`pill ${on ? 'on' : 'off'} ${hint}`.trim()),
     stop: () => {

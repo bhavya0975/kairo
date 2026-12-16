@@ -70,6 +70,7 @@
       </div>
     </form>
     <div class="subbar">
+      <label class="toggle" title="Always listening for &quot;Hey Kairo&quot;, on this Mac only"><input type="checkbox" id="wake" /><span class="track"></span> Hey Kairo</label>
       <label class="toggle"><input type="checkbox" id="speak" /><span class="track"></span> Speak answers</label>
       <span id="hotkeyHint"></span>
       <span class="legal">Free and open source · <a href="https://github.com/bhavya0975/kairo" target="_blank" rel="noopener">GitHub</a> · <a href="https://www.gnu.org/licenses/agpl-3.0.html" target="_blank" rel="noopener">AGPL-3.0</a></span>
@@ -162,6 +163,10 @@
       <p class="sub" id="obShortcutText"></p>
       <div class="keys big" id="obKeys"></div>
       <div class="try">Try: <b>"Open Notes and write a packing list for Goa"</b></div>
+      <div class="card form">
+        <label class="field toggle-row">Always listen for "Hey Kairo" <span class="toggle"><input type="checkbox" id="obWake" /><span class="track"></span></span></label>
+      </div>
+      <p class="hint">Runs on this Mac with Apple's on-device speech. Only what you say after "Kairo" is used.</p>
       <div id="obVoiceKey" class="card form" hidden>
         <label class="field">Free Groq key <input id="obGroq" type="password" placeholder="gsk_… from console.groq.com" autocomplete="off" /></label>
       </div>

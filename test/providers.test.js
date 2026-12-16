@@ -134,3 +134,11 @@ test('voice: Whisper repeat loops removed', async () => {
   assert.equal(cleanTranscript('Open Notes. I have no idea. I have no idea. I have no idea.'), 'Open Notes.');
   assert.equal(cleanTranscript('Open Safari. Thank you.'), 'Open Safari.');
 });
+
+test('wake: spoken name stripped from the request', async () => {
+  const src = (await import('node:fs')).readFileSync(new URL('../src/server.js', import.meta.url), 'utf8');
+  const WAKE_NAME = new RegExp(src.match(/const WAKE_NAME = \/(.*)\/is;/)[1], 'is');
+  for (const [said, want] of [['Hey Kairo, open Safari.', 'open Safari.'], ['hey gyro what time is it', 'what time is it'], ['Okay Cairo. Turn on dark mode', 'Turn on dark mode']]) {
+    assert.equal(said.replace(WAKE_NAME, ''), want);
+  }
+});

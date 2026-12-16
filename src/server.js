@@ -11,7 +11,7 @@ import { Agent } from './agent.js';
 import { loadConfig, saveConfig, publicConfig, tapCount, shortcutLabel } from './config.js';
 import { PROVIDERS } from './providers/index.js';
 import { startHelper, promptTask, notify, confirmNative, globeKeyConflict } from './mac/helper.js';
-import { transcribe } from './stt.js';
+import { transcribe, cleanTranscript } from './stt.js';
 import { accessibilityTrusted } from './mac/computer.js';
 import { Speaker, kokoroInstalled } from './tts.js';
 import { loadMemory, saveMemory, cleanProfile, recordTask } from './memory.js';
@@ -128,6 +128,7 @@ export async function startServer({ port } = {}) {
   const listen = async (free, followUp = false) => {
     phase = 'listening';
     handsFree = free;
+    if (cfg.wake) helper.wake('pause'); // one listener at a time
     const file = join(tmpdir(), `kairo-voice-${process.pid}-${Date.now()}.wav`);
     try {
       if (!followUp) helper.sound('Tink');
@@ -150,6 +151,7 @@ export async function startServer({ port } = {}) {
     } finally {
       phase = 'idle';
       unlink(file).catch(() => {});
+      if (cfg.wake) helper.wake('resume');
     }
   };
 
@@ -165,21 +167,18 @@ export async function startServer({ port } = {}) {
     listen(true);
   };
 
+  // Actions happen on a clean release, never on press: Control is also used for shortcuts
+  // (⌃C, ⌃-click), and the helper reports those as "cancel" before the release.
   const onKeyDown = () => {
-    speaker.stop(); // any press silences a spoken answer
     keyIsDown = true;
     swallowUp = false;
-    if (phase === 'listening' || agent.running || phase !== 'idle') {
-      // Any press while listening finishes; while working it stops.
-      swallowUp = true;
-      if (phase === 'listening' || agent.running) activate();
-      return;
-    }
     pressedAt = Date.now();
     clearTimeout(holdTimer);
+    if (phase !== 'idle' || agent.running) return; // a tap on release finishes / stops
     holdTimer = setTimeout(() => {
-      if (!keyIsDown || phase !== 'idle') return;
+      if (!keyIsDown || phase !== 'idle' || agent.running) return;
       taps = 0;
+      speaker.stop();
       if (!cfg.stt) {
         swallowUp = true;
         return typedFallback();
@@ -193,7 +192,14 @@ export async function startServer({ port } = {}) {
     clearTimeout(holdTimer);
     if (swallowUp) return;
     if (phase === 'listening' && !handsFree) return helper.stopRecording(); // end of hold
-    if (phase !== 'idle' || Date.now() - pressedAt >= HOLD_MS) return;
+    if (Date.now() - pressedAt >= HOLD_MS) return;
+    // A clean tap.
+    speaker.stop();
+    if (phase === 'listening' || agent.running) {
+      taps = 0;
+      return activate(); // finish listening / stop the task
+    }
+    if (phase !== 'idle') return;
     const now = Date.now();
     taps = now - lastTapAt < TAP_GAP_MS ? taps + 1 : 1;
     lastTapAt = now;
@@ -205,7 +211,26 @@ export async function startServer({ port } = {}) {
     }
   };
 
-  const onKey = (ev) => {
+  // "Hey Kairo": the request audio (from the name on) goes to Whisper when a voice key exists,
+  // because it is more accurate than on-device recognition. The on-device text is the fallback.
+  let wakeAudio = null;
+  const WAKE_NAME = /^.*?\b(?:hey |hi |ok(?:ay)? )?(?:kairo|cairo|kyro|kiro|kairos|kyra|kero|chiro|kyron|gyro|kairoh)(?:'s)?\b[\s,.!?:;-]*/is;
+  const refineWake = async (onDevice) => {
+    const file = wakeAudio;
+    wakeAudio = null;
+    if (!file || !cfg.stt) return onDevice;
+    try {
+      const heard = await transcribe(file, cfg.stt);
+      const rest = WAKE_NAME.test(heard) ? heard.replace(WAKE_NAME, '').trim() : heard.trim();
+      return rest.length >= 2 ? rest : onDevice;
+    } catch {
+      return onDevice;
+    } finally {
+      unlink(file).catch(() => {});
+    }
+  };
+
+  const onKey = (ev, payload) => {
     debug('key', ev, { phase, taps, running: agent.running });
     if (ev === 'down') return onKeyDown();
     if (ev === 'up') return onKeyUp();
@@ -215,6 +240,57 @@ export async function startServer({ port } = {}) {
       taps = 0;
       swallowUp = true;
       if (phase === 'listening' && !handsFree) helper.cancelRecording();
+      return;
+    }
+    // "Hey Kairo …": the helper heard the name on-device and passes only the words after it.
+    if (ev === 'wake') {
+      speaker.stop();
+      if (!agent.running && phase === 'idle') {
+        phase = 'wake';
+        helper.sound('Tink');
+        helper.show('listen', 'Listening…');
+      }
+      return;
+    }
+    if (ev === 'wake-cancel') {
+      if (phase === 'wake') {
+        phase = 'idle';
+        helper.hide();
+      }
+      return;
+    }
+    if (ev === 'wake-audio') {
+      if (wakeAudio) unlink(wakeAudio).catch(() => {});
+      wakeAudio = payload;
+      return;
+    }
+    if (ev === 'wake-text') {
+      const onDevice = cleanTranscript(String(payload || ''));
+      if (agent.running) {
+        if (wakeAudio) unlink(wakeAudio).catch(() => {}), (wakeAudio = null);
+        if (/^(stop|cancel|never ?mind|wait)\b/i.test(onDevice)) {
+          stopAll();
+          helper.show('error', 'Stopped', 1800);
+        }
+        return;
+      }
+      if (phase !== 'wake' && phase !== 'idle') return;
+      phase = 'transcribing';
+      helper.sound('Pop');
+      helper.show('think', onDevice);
+      (async () => {
+        const said = cleanTranscript(await refineWake(onDevice));
+        phase = 'idle';
+        if (!said) return helper.hide();
+        if (agent.running) return;
+        helper.show('think', said);
+        startTask(said, 'voice');
+      })();
+      return;
+    }
+    if (ev === 'wake-error') {
+      console.log(`[kairo] Hey Kairo is off: ${payload}`);
+      hotkeyStatus.wakeError = payload;
       return;
     }
     if (ev === 'hotkey' || ev === 'click') {
@@ -228,7 +304,8 @@ export async function startServer({ port } = {}) {
     try {
       helper = await startHelper(cfg.hotkey, onKey);
       hotkeyStatus.active = true;
-      if (cfg.pill) helper.pill(true, `Click or ${shortcutLabel(cfg).toLowerCase()} to talk`);
+      if (cfg.pill) helper.pill(true, cfg.wake ? 'Say "Hey Kairo", or click' : `Click or ${shortcutLabel(cfg).toLowerCase()} to talk`);
+      if (cfg.wake) helper.wake('on');
       if (helper.mode === 'mod' && /^(fn|globe)$/.test(cfg.hotkey)) {
         const conflict = await globeKeyConflict();
         if (conflict) {
@@ -352,9 +429,15 @@ export async function startServer({ port } = {}) {
             confirmRisky: confirmRisky ?? cfg.confirmRisky,
             speak: speak ?? cfg.speak,
             ttsVoice: ttsVoice ?? cfg.ttsVoice,
+            wake: typeof body.wake === 'boolean' ? body.wake : cfg.wake,
             keys,
           });
           cfg = loadConfig();
+          if (typeof body.wake === 'boolean' && helper) {
+            hotkeyStatus.wakeError = null;
+            helper.wake(cfg.wake ? 'on' : 'off');
+            if (cfg.pill) helper.pill(true, cfg.wake ? 'Say "Hey Kairo", or click' : `Click or ${shortcutLabel(cfg).toLowerCase()} to talk`);
+          }
           if (speaker.mode !== cfg.speak || speaker.voice !== cfg.ttsVoice) {
             speaker.stop();
             speaker.mode = cfg.speak;

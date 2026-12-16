@@ -81,6 +81,8 @@ export function loadConfig() {
     // Spoken answers: kokoro (free, open source, local) | say (macOS voice) | off.
     speak: ['kokoro', 'say', 'off'].includes(env.KAIRO_SPEAK || saved.speak) ? env.KAIRO_SPEAK || saved.speak : 'kokoro',
     ttsVoice: env.KAIRO_TTS_VOICE || saved.ttsVoice || 'af_heart',
+    // "Hey Kairo": always-on listening for Kairo's name, on-device. Opt-in.
+    wake: (env.KAIRO_WAKE ?? String(saved.wake ?? false)) === 'true' || env.KAIRO_WAKE === 'on',
     // After a spoken answer to a voice request, keep listening a few seconds for a follow-up.
     converse: (env.KAIRO_CONVERSE ?? String(saved.converse ?? true)) !== 'false' && (env.KAIRO_CONVERSE ?? '') !== 'off',
     // The always-there pill at the bottom of the screen. KAIRO_PILL=off hides it when idle.
@@ -128,6 +130,7 @@ export function publicConfig(cfg) {
     voice: cfg.stt ? cfg.stt.provider : null,
     speak: cfg.speak,
     ttsVoice: cfg.ttsVoice,
+    wake: cfg.wake,
     providers: Object.fromEntries(
       Object.entries(PROVIDERS).map(([id, p]) => [id, { label: p.label, defaultModel: p.defaultModel, needsKey: p.needsKey }])
     ),
