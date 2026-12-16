@@ -43,8 +43,8 @@ if (cmd === '-h' || cmd === '--help' || cmd === 'help') {
   kairo forget          Delete every API key Kairo saved in your Keychain
   kairo --no-open       Start the web UI without opening a browser
 
-While Kairo runs, hold the Fn (🌐) key anywhere and talk; release to run it.
-Tap Fn for hands-free. Voice uses Groq's free Whisper.
+While Kairo runs, triple-tap Fn anywhere and talk, or hold Fn and release to run.
+Triple-tap Fn (or click the pill) for hands-free. Voice uses Groq's free Whisper.
 KAIRO_HOTKEY: fn (default), right_option, right_command, ctrl+alt+k…, or "off".
 
 Config: env vars, ./.env, or ${CONFIG_FILE}`);
@@ -142,7 +142,7 @@ async function ui(open) {
   console.log(`\n${c.bold('Kairo')} is running at ${c.cyan(started.url)}`);
   const hk = started.hotkeyStatus;
   const solo = hk.combo && !hk.combo.includes('+');
-  if (hk.active && hk.voice && solo) console.log(`Voice: ${c.bold('hold ' + hk.combo)} anywhere and talk, release to run. Tap it for hands-free. Press it while Kairo works to stop.`);
+  if (hk.active && hk.voice && solo) console.log(`Voice: ${c.bold('triple-tap ' + hk.combo)} or click the pill at the bottom of your screen, then talk. Or hold ${hk.combo} and release to run. Press it while Kairo works to stop.`);
   else if (hk.active && hk.voice) console.log(`Voice: press ${c.cyan(hk.combo)} anywhere and talk. It stops when you go quiet.`);
   else if (hk.active) console.log(`Shortcut: press ${c.cyan(hk.combo)} anywhere to type a task. Add a free Groq key (GROQ_API_KEY) to talk instead.`);
   else if (hk.error) console.log(c.yellow(`Shortcut ${hk.combo} is off: ${hk.error}`));

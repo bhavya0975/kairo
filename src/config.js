@@ -76,6 +76,8 @@ export function loadConfig() {
     maxSteps: Number(env.KAIRO_MAX_STEPS || saved.maxSteps || 40),
     port: Number(env.KAIRO_PORT || saved.port || 4747),
     hotkey: env.KAIRO_HOTKEY || saved.hotkey || 'fn',
+    // The always-there pill at the bottom of the screen. KAIRO_PILL=off hides it when idle.
+    pill: (env.KAIRO_PILL ?? String(saved.pill ?? true)) !== 'off' && (env.KAIRO_PILL ?? String(saved.pill ?? true)) !== 'false',
     // Screenshots need a vision model. Text-only models still work through the UI tree.
     stt: sttConfig(env, keyFor),
     vision: env.KAIRO_VISION ? env.KAIRO_VISION !== 'false' : saved.vision ?? PROVIDERS[provider]?.vision !== false,

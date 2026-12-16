@@ -12,6 +12,7 @@ import { loadConfig, saveConfig, publicConfig } from './config.js';
 import { PROVIDERS } from './providers/index.js';
 import { startHelper, promptTask, notify, confirmNative, globeKeyConflict } from './mac/helper.js';
 import { transcribe } from './stt.js';
+import { accessibilityTrusted } from './mac/computer.js';
 
 const WEB_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'web');
 const TYPES = {
@@ -74,14 +75,21 @@ export async function startServer({ port } = {}) {
   };
 
   // Voice key, like Wispr Flow:
-  //   hold  -> talk while holding, release to run
-  //   tap   -> hands-free: talk, it stops when you go quiet (tap again to finish early)
-  //   press while Kairo is working -> stop
-  const TAP_MS = 350;
+  //   triple-tap fn  -> hands-free: talk, it stops by itself when you go quiet
+  //   hold fn        -> push-to-talk: talk while holding, release to run
+  //   click the pill -> same as triple-tap
+  //   any of these while Kairo listens -> finish now; while it works -> stop
+  // The mic only turns on once a voice press is certain, never for a plain Fn tap.
+  const HOLD_MS = 300; // pressed longer than this = hold
+  const TAP_GAP_MS = 450; // max gap between taps of a triple-tap
   let phase = 'idle'; // idle | listening | transcribing | prompting
   let pressedAt = 0;
+  let keyIsDown = false;
   let handsFree = false;
   let swallowUp = false;
+  let holdTimer = null;
+  let taps = 0;
+  let lastTapAt = 0;
 
   const typedFallback = async () => {
     phase = 'prompting';
@@ -94,14 +102,16 @@ export async function startServer({ port } = {}) {
     }
   };
 
-  const listen = async () => {
+  const listen = async (free) => {
     phase = 'listening';
-    handsFree = false;
+    handsFree = free;
     const file = join(tmpdir(), `kairo-voice-${process.pid}-${Date.now()}.wav`);
     try {
       helper.sound('Tink');
-      helper.show('listen');
-      const recorded = await helper.record(file);
+      helper.show('listen', free ? 'Listening…' : '');
+      const recording = helper.record(file);
+      if (free) helper.enableAutoStop();
+      const recorded = await recording;
       if (recorded === 'cancel') return helper.hide();
       if (!recorded) return helper.show('error', "Didn't hear anything", 2000);
       phase = 'transcribing';
@@ -120,42 +130,52 @@ export async function startServer({ port } = {}) {
     }
   };
 
-  const onKeyDown = () => {
-    swallowUp = false;
-    if (phase === 'listening' && handsFree) {
-      // Second tap in hands-free mode: finish now.
-      helper.stopRecording();
-      swallowUp = true;
-      return;
-    }
+  /** Triple-tap, pill click, or combo shortcut: start hands-free, or finish / stop. */
+  const activate = () => {
+    if (phase === 'listening') return helper.stopRecording();
     if (agent.running) {
       stopAll();
-      helper.show('error', 'Stopped', 1800);
-      swallowUp = true;
-      return;
+      return helper.show('error', 'Stopped', 1800);
     }
-    if (phase !== 'idle') {
+    if (phase !== 'idle') return;
+    if (!cfg.stt) return typedFallback();
+    listen(true);
+  };
+
+  const onKeyDown = () => {
+    keyIsDown = true;
+    swallowUp = false;
+    if (phase === 'listening' || agent.running || phase !== 'idle') {
+      // Any press while listening finishes; while working it stops.
       swallowUp = true;
+      if (phase === 'listening' || agent.running) activate();
       return;
     }
     pressedAt = Date.now();
-    if (!cfg.stt) return; // typed fallback opens on release
-    listen();
+    clearTimeout(holdTimer);
+    holdTimer = setTimeout(() => {
+      if (!keyIsDown || phase !== 'idle') return;
+      taps = 0;
+      if (!cfg.stt) {
+        swallowUp = true;
+        return typedFallback();
+      }
+      listen(false); // push-to-talk
+    }, HOLD_MS);
   };
 
   const onKeyUp = () => {
+    keyIsDown = false;
+    clearTimeout(holdTimer);
     if (swallowUp) return;
-    const tap = Date.now() - pressedAt < TAP_MS;
-    if (!cfg.stt) {
-      if (phase === 'idle') typedFallback();
-      return;
-    }
-    if (phase !== 'listening') return;
-    if (tap) {
-      handsFree = true;
-      helper.enableAutoStop();
-    } else {
-      helper.stopRecording();
+    if (phase === 'listening' && !handsFree) return helper.stopRecording(); // end of hold
+    if (phase !== 'idle' || Date.now() - pressedAt >= HOLD_MS) return;
+    const now = Date.now();
+    taps = now - lastTapAt < TAP_GAP_MS ? taps + 1 : 1;
+    lastTapAt = now;
+    if (taps >= 3) {
+      taps = 0;
+      activate();
     }
   };
 
@@ -164,21 +184,13 @@ export async function startServer({ port } = {}) {
     if (ev === 'up') return onKeyUp();
     if (ev === 'cancel') {
       // Fn was used with another key (Fn+F1, Fn+arrow…): not a voice press.
+      clearTimeout(holdTimer);
+      taps = 0;
       swallowUp = true;
       if (phase === 'listening' && !handsFree) helper.cancelRecording();
       return;
     }
-    if (ev === 'hotkey') {
-      // Classic shortcut (e.g. ctrl+alt+k): behaves like a tap.
-      onKeyDown();
-      pressedAt = 0;
-      if (!swallowUp && phase === 'listening') {
-        handsFree = true;
-        helper.enableAutoStop();
-      } else if (!swallowUp && !cfg.stt && phase === 'idle') {
-        typedFallback();
-      }
-    }
+    if (ev === 'hotkey' || ev === 'click') activate();
   };
 
   const hotkeyStatus = { combo: cfg.hotkey, active: false, error: null, voice: cfg.stt?.provider || null, warning: null };
@@ -186,6 +198,7 @@ export async function startServer({ port } = {}) {
     try {
       helper = await startHelper(cfg.hotkey, onKey);
       hotkeyStatus.active = true;
+      if (cfg.pill) helper.pill(true, helper.mode === 'mod' && /^(fn|globe)$/.test(cfg.hotkey) ? 'Click or triple-tap fn to talk' : 'Click to talk');
       if (helper.mode === 'mod' && /^(fn|globe)$/.test(cfg.hotkey)) {
         const conflict = await globeKeyConflict();
         if (conflict) {
@@ -260,6 +273,20 @@ export async function startServer({ port } = {}) {
       const send = (code, data) => res.writeHead(code, { 'content-type': 'application/json' }).end(JSON.stringify(data));
 
       switch (`${req.method} ${url.pathname}`) {
+        case 'GET /api/health': {
+          // First-run checklist for the UI: what still needs doing before voice control works.
+          const trusted = await accessibilityTrusted().catch(() => false);
+          const globe = helper?.mode === 'mod' && /^(fn|globe)$/.test(cfg.hotkey) ? await globeKeyConflict() : null;
+          const needsKey = PROVIDERS[cfg.provider]?.needsKey;
+          return send(200, {
+            checks: [
+              { id: 'key', ok: !needsKey || Boolean(cfg.apiKey), title: 'AI key added', fix: 'Open Settings and paste your key. Groq is free.' },
+              { id: 'voice', ok: Boolean(cfg.stt), title: 'Voice turned on', fix: 'Add a free Groq key in Settings (console.groq.com).' },
+              { id: 'access', ok: Boolean(trusted), title: 'Accessibility allowed', fix: 'System Settings > Privacy & Security > Accessibility: turn on your terminal app, then restart Kairo.' },
+              { id: 'shortcut', ok: hotkeyStatus.active && !globe, title: 'Fn key ready', fix: hotkeyStatus.error || (globe ? `System Settings > Keyboard > "Press 🌐 key to": choose "Do Nothing" (now "${globe}").` : 'Restart Kairo.') },
+            ],
+          });
+        }
         case 'GET /api/config':
           return send(200, { ...publicConfig(cfg), hotkeyStatus });
         case 'POST /api/config': {

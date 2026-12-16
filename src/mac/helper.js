@@ -77,7 +77,8 @@ async function ensureBinary() {
 
 /**
  * Starts the native helper (push-to-talk key, mic, voice orb).
- * onKey(event) gets 'down' | 'up' | 'cancel' (single-key mode) or 'hotkey' (combo mode).
+ * onKey(event) gets 'down' | 'up' | 'cancel' (single-key mode), 'hotkey' (combo mode),
+ * or 'click' (the on-screen pill was clicked).
  * Throws if the key can't be watched or registered.
  */
 export async function startHelper(combo, onKey) {
@@ -97,7 +98,7 @@ export async function startHelper(combo, onKey) {
   await new Promise((resolve, reject) => {
     lines.on('line', (line) => {
       if (line === 'ready') return resolve();
-      if (['down', 'up', 'cancel', 'hotkey'].includes(line)) return onKey(line);
+      if (['down', 'up', 'cancel', 'hotkey', 'click'].includes(line)) return onKey(line);
       if (line.startsWith('recorded ')) settle('resolve', line.slice(9));
       else if (line === 'recorded-empty') settle('resolve', null);
       else if (line === 'recorded-cancel') settle('resolve', 'cancel');
@@ -143,6 +144,8 @@ export async function startHelper(combo, onKey) {
       send('hide');
     },
     sound: (name) => send(`sound ${name}`),
+    /** Keep the small pill on screen all the time (like Wispr Flow). */
+    pill: (on, hint = '') => send(`pill ${on ? 'on' : 'off'} ${hint}`.trim()),
     stop: () => child.kill(),
   };
 }

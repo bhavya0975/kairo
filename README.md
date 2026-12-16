@@ -3,14 +3,14 @@
 <br />
 
 **Kairo** is open-source voice control for macOS.
-Hold one key, say what you want, let go. Your Mac does it.
+Triple-tap one key, say what you want. Your Mac does it.
 
 Same idea as OpenAI's Skydive, without the subscription. You bring your own key, and it's **free with Groq**.
 
 <br />
 
 ```
-hold fn  →  "open Notes and write a packing list for Goa"  →  done.
+fn fn fn  →  "open Notes and write a packing list for Goa"  →  done.
 ```
 
 <br />
@@ -27,7 +27,9 @@ I think it belongs to everyone, so I built it in the open. Read every line, run 
 
 ## What you get
 
-**One key.** Hold **Fn** and talk. Let go and it runs. Tap for hands-free. Press again to stop.
+**One key.** Triple-tap **Fn** and talk, hands-free. Or hold Fn and let go. Press again to stop.
+
+**Always there.** A tiny glass pill sits at the bottom of your screen, like Wispr Flow. Click it to talk. It turns into a live waveform while Kairo listens and works.
 
 **A tiny orb.** It sits at the bottom of your screen, moves with your voice, then shows each step: *Opening Safari*, *Typing*, *Done*.
 
@@ -75,7 +77,7 @@ kairo doctor   # checks everything above
 kairo          # starts Kairo
 ```
 
-Hold **Fn** and say *"turn on dark mode"*.
+Triple-tap **Fn** and say *"turn on dark mode"*.
 
 <br />
 
@@ -83,8 +85,9 @@ Hold **Fn** and say *"turn on dark mode"*.
 
 | Do this | What happens |
 |---|---|
-| **Hold Fn**, talk, let go | Runs what you said |
-| **Tap Fn** | Hands-free. It stops when you go quiet |
+| **Triple-tap Fn**, talk | Hands-free. It runs when you go quiet |
+| **Click the pill** | Same as triple-tap |
+| **Hold Fn**, talk, let go | Push-to-talk |
 | **Press Fn** while it works | Stops the task |
 | Fn + another key | Ignored, so your shortcuts still work |
 | `kairo "…"` in a terminal | Runs a typed task |
@@ -123,6 +126,7 @@ Change them in `kairo setup`, in the web app, or with environment variables (a `
 | `KAIRO_MODEL` | Override the model |
 | `GROQ_API_KEY` · `ANTHROPIC_API_KEY` · `OPENAI_API_KEY` · `OPENROUTER_API_KEY` | Keys from the environment instead of the Keychain |
 | `KAIRO_HOTKEY` | `fn` (default) · `right_option` · `right_command` · `ctrl+alt+k` · `off` |
+| `KAIRO_PILL` | `on` (default) · `off` hides the pill when Kairo is idle |
 | `KAIRO_STT_LANGUAGE` | Language hint for Whisper, e.g. `en`, `hi` |
 | `KAIRO_VISION` | `true` / `false`: allow screenshots |
 | `KAIRO_CONFIRM` | `false` to stop asking before scripts. Not recommended |

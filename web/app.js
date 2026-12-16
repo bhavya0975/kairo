@@ -69,7 +69,7 @@ const steps = new Map();
 const events = new EventSource(`/api/events?token=${token}`);
 events.addEventListener('status', (e) => {
   const { state } = JSON.parse(e.data);
-  $('state').textContent = state;
+  $('state').textContent = state === 'idle' ? 'Ready' : state.charAt(0).toUpperCase() + state.slice(1);
   const busy = state !== 'idle';
   $('dot').className = 'dot' + (!busy ? '' : state.startsWith('waiting') ? ' wait' : ' busy');
   $('statusPill').classList.toggle('busy', busy);
@@ -185,7 +185,7 @@ function autosize() {
   syncSend();
 }
 input.addEventListener('input', autosize);
-document.querySelectorAll('.chip').forEach((c) => (c.onclick = () => submit(c.textContent.trim())));
+document.querySelectorAll('.chip').forEach((c) => (c.onclick = () => submit(c.querySelector('.txt').textContent.trim())));
 $('quitBtn').onclick = async () => {
   if (!confirm('Quit Kairo? The voice key stops working until you run "kairo" again.')) return;
   await api('/api/quit', {}).catch(() => {});
@@ -268,8 +268,8 @@ async function loadConfig() {
       return o;
     })
   );
-  const hk = config.hotkeyStatus;
   renderHotkeyHint();
+  loadHealth();
   if (config.providers[config.provider]?.needsKey && !config.hasKey) openSettings();
 }
 function renderHotkeyHint() {
@@ -279,22 +279,38 @@ function renderHotkeyHint() {
   $('hotkeyHint').textContent = !hk
     ? ''
     : hk.error
-      ? ` · Shortcut off: ${hk.error}`
+      ? `Shortcut off: ${hk.error}`
       : hk.active && hk.voice
         ? solo
-          ? ` · Hold ${key} anywhere and talk. Tap it for hands-free.`
-          : ` · Press ${key} anywhere and talk`
+          ? `Triple-tap ${key} or hold it to talk`
+          : `Press ${key} anywhere and talk`
         : hk.active
-          ? ` · Press ${key} anywhere to type a task (add a free Groq key in Settings to talk instead)`
+          ? `Press ${key} to type a task. Add a free Groq key to talk.`
           : '';
-  if (hk?.warning && !document.getElementById('globeWarn')) {
-    const w = el('div', 'msg notice', hk.warning);
-    w.id = 'globeWarn';
-    feed.prepend(w); // keep the welcome screen visible
-  }
 }
+
+// First-run checklist on the welcome screen: shows only what still needs doing.
+async function loadHealth() {
+  const box = $('setup');
+  if (!box) return;
+  const { checks } = await api('/api/health').catch(() => ({ checks: [] }));
+  const todo = checks.filter((c) => !c.ok).length;
+  box.hidden = todo === 0;
+  $('setupCount').textContent = `${checks.length - todo} of ${checks.length} done`;
+  $('setupList').replaceChildren(
+    ...checks.map((c) => {
+      const li = el('li', c.ok ? 'ok' : 'todo');
+      const body = el('div');
+      body.append(el('span', 't', c.title));
+      if (!c.ok) body.append(el('span', 'fix', c.fix));
+      li.append(el('span', 'mark'), body);
+      return li;
+    })
+  );
+}
+window.addEventListener('focus', () => $('setup') && loadHealth());
 function prettyCombo(combo) {
-  const solo = { fn: '🌐 Fn', globe: '🌐 Fn', right_option: 'Right ⌥', right_alt: 'Right ⌥', right_command: 'Right ⌘', right_cmd: 'Right ⌘', right_control: 'Right ⌃', right_ctrl: 'Right ⌃', right_shift: 'Right ⇧' };
+  const solo = { fn: 'fn', globe: 'fn', right_option: 'Right ⌥', right_alt: 'Right ⌥', right_command: 'Right ⌘', right_cmd: 'Right ⌘', right_control: 'Right ⌃', right_ctrl: 'Right ⌃', right_shift: 'Right ⇧' };
   if (solo[combo.toLowerCase()]) return solo[combo.toLowerCase()];
   const sym = { cmd: '⌘', command: '⌘', shift: '⇧', alt: '⌥', option: '⌥', opt: '⌥', ctrl: '⌃', control: '⌃' };
   return combo.split('+').map((p) => sym[p.toLowerCase()] || p.toUpperCase()).join('');
@@ -337,6 +353,7 @@ dlg.addEventListener('close', async () => {
       voiceKey: $('voiceKey').value.trim() || undefined,
     });
     renderHotkeyHint();
+    loadHealth();
   } catch (err) {
     add(el('div', 'msg error', err.message));
   }

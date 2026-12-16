@@ -117,7 +117,7 @@ def hero(path, W=1280, H=640):
     k = 150 * S
     kx, ky = int(W * 0.70) * S, int(H * 0.25) * S
     keycap(d, kx, ky, k, "fn")
-    track(d, (kx, ky + k + 28 * S), "HOLD AND TALK", F(MED, 17 * S), MUTE_D, 4 * S)
+    track(d, (kx, ky + k + 28 * S), "TRIPLE-TAP AND TALK", F(MED, 17 * S), MUTE_D, 4 * S)
     orb(d, kx - 40 * S, ky + k + 80 * S, 58 * S, VOICE, "Opening Safari", F(MED, 21 * S))
     im.resize((W, H), Image.LANCZOS).save(path)
     print(path)

@@ -12,6 +12,7 @@
 //   down / up              key pressed / released (mod mode)
 //   cancel                 another key was pressed while holding (e.g. Fn+F1): not a voice press
 //   hotkey                 combo pressed (combo mode)
+//   click                  the pill was clicked
 //   recorded <path>        recording finished and speech was heard
 //   recorded-empty         recording finished with no speech
 //   recorded-cancel        recording was cancelled and discarded
@@ -23,7 +24,8 @@
 //   stop-record            stop and keep the audio
 //   cancel-record          stop and throw the audio away
 //   show <mode> [text]     show the orb; mode = listen | think | work | done | error
-//   hide                   hide the orb
+//   hide                   hide the orb (or shrink it back to the idle pill when the pill is on)
+//   pill on|off [hint]     keep a small pill on screen all the time; hint shows on hover
 //   sound <name>           play a system sound quietly (Tink, Pop, Glass…)
 //
 // It exits when stdin closes (that is, when Kairo quits).
@@ -116,21 +118,31 @@ final class Recorder {
 
 let recorder = Recorder()
 
-// MARK: - Orb: a tiny dark capsule with animated bars, like a voice-memo waveform
+// MARK: - Orb: an always-there pill at the bottom of the screen, like Wispr Flow.
+// Idle it is a tiny glass capsule. Hover it to see the hint, click it to talk.
+// While Kairo listens or works it grows into a waveform with a short status line.
 
 final class OrbView: NSView {
-  var mode = "listen"
+  var mode = "idle"  // idle | listen | think | work | done | error
   var text = ""
+  var hover = false
   var phase: CGFloat = 0
   var bars = [CGFloat](repeating: 0, count: 9)
+  var onClick: (() -> Void)?
+  var onHover: ((Bool) -> Void)?
 
   static let barCount = 9
   static let barWidth: CGFloat = 3
   static let barGap: CGFloat = 2.5
   static let padX: CGFloat = 14
   static var barsWidth: CGFloat { CGFloat(barCount) * barWidth + CGFloat(barCount - 1) * barGap }
-
   static let font = NSFont.systemFont(ofSize: 12.5, weight: .medium)
+
+  /// The idle pill is small; its window is a bit bigger so it is easy to hit.
+  static let idleSize = NSSize(width: 46, height: 10)
+  static let idleHit = NSSize(width: 74, height: 26)
+
+  var collapsed: Bool { mode == "idle" && !hover }
 
   static func width(for text: String) -> CGFloat {
     let base = padX * 2 + barsWidth
@@ -138,6 +150,26 @@ final class OrbView: NSView {
     let w = (text as NSString).size(withAttributes: [.font: font]).width
     return min(base + 10 + ceil(w) + 4, 460)
   }
+
+  /// Where the capsule sits inside the view.
+  var capsuleRect: NSRect {
+    if collapsed {
+      let s = OrbView.idleSize
+      return NSRect(x: (bounds.width - s.width) / 2, y: 4, width: s.width, height: s.height)
+    }
+    return bounds
+  }
+
+  override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+  override func mouseDown(with event: NSEvent) { onClick?() }
+  override func updateTrackingAreas() {
+    super.updateTrackingAreas()
+    for t in trackingAreas { removeTrackingArea(t) }
+    addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
+  }
+  override func mouseEntered(with event: NSEvent) { onHover?(true) }
+  override func mouseExited(with event: NSEvent) { onHover?(false) }
+  override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
 
   func step(level: CGFloat) {
     phase += 0.09
@@ -154,6 +186,8 @@ final class OrbView: NSView {
         target = 0.15 + 0.4 * (sin(phase * 1.1 - CGFloat(i) * 0.5) + 1) / 2
       case "done":
         target = 0.1 + 0.12 * shape[i]
+      case "idle":
+        target = 0.12 + 0.16 * shape[i] * (sin(phase * 0.9 - CGFloat(i) * 0.4) + 1) / 2
       default:
         target = 0.1
       }
@@ -170,7 +204,7 @@ final class OrbView: NSView {
     case "work": return blend(NSColor(red: 0.2, green: 0.8, blue: 0.95, alpha: 1), NSColor(red: 0.45, green: 0.55, blue: 1, alpha: 1), t)
     case "done": return NSColor.systemGreen
     case "error": return NSColor.systemOrange
-    default: return .white
+    default: return NSColor(white: 1, alpha: 0.6)
     }
   }
 
@@ -179,13 +213,33 @@ final class OrbView: NSView {
   }
 
   override func draw(_ dirtyRect: NSRect) {
-    let b = bounds.insetBy(dx: 0.5, dy: 0.5)
-    let capsule = NSBezierPath(roundedRect: b, xRadius: b.height / 2, yRadius: b.height / 2)
-    NSColor(white: 0.05, alpha: 0.9).setFill()
+    // macOS sends mouse events through fully transparent pixels. A nearly invisible fill
+    // makes the whole (bigger) hit area catch hover and clicks.
+    NSColor(white: 0, alpha: 0.012).setFill()
+    bounds.fill()
+    let cap = capsuleRect.insetBy(dx: 0.5, dy: 0.5)
+    let capsule = NSBezierPath(roundedRect: cap, xRadius: cap.height / 2, yRadius: cap.height / 2)
+    // The glass (NSVisualEffectView) sits behind; darken it a little so white reads on any wallpaper.
+    NSColor(white: 0.04, alpha: collapsed ? 0.55 : 0.62).setFill()
     capsule.fill()
-    NSColor(white: 1, alpha: 0.13).setStroke()
+    NSColor(white: 1, alpha: collapsed ? 0.22 : 0.14).setStroke()
     capsule.lineWidth = 1
     capsule.stroke()
+
+    if collapsed {
+      // Seven quiet dots: "I'm here".
+      let n = 7
+      let d: CGFloat = 2
+      let gap: CGFloat = 3.2
+      let total = CGFloat(n) * d + CGFloat(n - 1) * gap
+      var x = cap.midX - total / 2
+      NSColor(white: 1, alpha: 0.55).setFill()
+      for _ in 0..<n {
+        NSBezierPath(ovalIn: NSRect(x: x, y: cap.midY - d / 2, width: d, height: d)).fill()
+        x += d + gap
+      }
+      return
+    }
 
     let midY = bounds.midY
     let maxH = bounds.height - 14
@@ -212,9 +266,12 @@ final class OrbView: NSView {
 
 final class Orb {
   let panel: NSPanel
+  let glass = NSVisualEffectView()
   let view = OrbView(frame: NSRect(x: 0, y: 0, width: 80, height: 34))
   var timer: Timer?
   let height: CGFloat = 34
+  var alwaysOn = false
+  var hint = "Click or triple-tap fn to talk"
 
   init() {
     panel = NSPanel(
@@ -224,49 +281,113 @@ final class Orb {
     panel.isOpaque = false
     panel.backgroundColor = .clear
     panel.hasShadow = true
-    panel.ignoresMouseEvents = true
+    panel.ignoresMouseEvents = false
+    panel.acceptsMouseMovedEvents = true
     panel.hidesOnDeactivate = false
-    panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
+    panel.becomesKeyOnlyIfNeeded = true
+    panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+    panel.appearance = NSAppearance(named: .darkAqua)
+
+    let root = NSView(frame: panel.contentRect(forFrameRect: panel.frame))
+    root.autoresizingMask = [.width, .height]
+    glass.material = .hudWindow
+    glass.blendingMode = .behindWindow
+    glass.state = .active
+    root.addSubview(glass)
     view.autoresizingMask = [.width, .height]
-    panel.contentView = view
+    view.frame = root.bounds
+    root.addSubview(view)
+    panel.contentView = root
+
+    view.onClick = { emit("click") }
+    view.onHover = { [weak self] inside in self?.setHover(inside) }
   }
 
-  func targetFrame(width: CGFloat) -> NSRect {
+  /// Keeps the frosted glass exactly under the drawn capsule.
+  func layoutGlass() {
+    let r = view.capsuleRect
+    glass.frame = r
+    let h = r.height
+    let img = NSImage(size: NSSize(width: h + 1, height: h), flipped: false) { rect in
+      NSColor.black.setFill()
+      NSBezierPath(roundedRect: rect, xRadius: h / 2, yRadius: h / 2).fill()
+      return true
+    }
+    img.capInsets = NSEdgeInsets(top: 0, left: h / 2, bottom: 0, right: h / 2)
+    img.resizingMode = .stretch
+    glass.maskImage = img
+  }
+
+  func screenFrame() -> NSRect {
     let mouse = NSEvent.mouseLocation
     let screen = NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main
-    let f = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-    return NSRect(x: (f.midX - width / 2).rounded(), y: f.minY + 22, width: width, height: height)
+    return screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+  }
+
+  func targetFrame() -> NSRect {
+    let f = screenFrame()
+    if view.collapsed {
+      let s = OrbView.idleHit
+      return NSRect(x: (f.midX - s.width / 2).rounded(), y: f.minY + 6, width: s.width, height: s.height)
+    }
+    let w = OrbView.width(for: view.text)
+    return NSRect(x: (f.midX - w / 2).rounded(), y: f.minY + (view.mode == "idle" ? 6 : 22), width: w, height: height)
+  }
+
+  func apply(animated: Bool = true) {
+    let frame = targetFrame()
+    let appearing = !panel.isVisible || panel.alphaValue < 0.5
+    if appearing {
+      panel.setFrame(frame.offsetBy(dx: 0, dy: -8), display: true)
+      layoutGlass()
+      panel.alphaValue = 0
+      panel.orderFrontRegardless()
+    }
+    NSAnimationContext.runAnimationGroup { ctx in
+      ctx.duration = appearing ? 0.2 : 0.24
+      ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.8, 0.2, 1)
+      ctx.allowsImplicitAnimation = true
+      panel.animator().alphaValue = 1
+      panel.animator().setFrame(frame, display: true)
+    }
+    layoutGlass()
+    view.needsDisplay = true
+    // Animate only when something moves; the collapsed pill is still.
+    if view.collapsed {
+      timer?.invalidate()
+      timer = nil
+    } else if timer == nil {
+      timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 40, repeats: true) { [weak self] _ in
+        guard let self else { return }
+        self.view.step(level: recorder.level)
+        if self.glass.frame != self.view.capsuleRect { self.layoutGlass() }
+      }
+    }
+  }
+
+  func setHover(_ inside: Bool) {
+    guard view.hover != inside else { return }
+    view.hover = inside
+    if view.mode == "idle" {
+      view.text = inside ? hint : ""
+      apply()
+    }
   }
 
   func show(mode: String, text: String) {
     view.mode = mode
     view.text = text
-    let frame = targetFrame(width: OrbView.width(for: text))
-    if !panel.isVisible || panel.alphaValue < 0.5 {
-      panel.setFrame(frame.offsetBy(dx: 0, dy: -8), display: true)
-      panel.alphaValue = 0
-      panel.orderFrontRegardless()
-      NSAnimationContext.runAnimationGroup { ctx in
-        ctx.duration = 0.18
-        ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
-        panel.animator().alphaValue = 1
-        panel.animator().setFrame(frame, display: true)
-      }
-    } else {
-      NSAnimationContext.runAnimationGroup { ctx in
-        ctx.duration = 0.22
-        ctx.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-        panel.animator().setFrame(frame, display: true)
-      }
-    }
-    if timer == nil {
-      timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 40, repeats: true) { [weak self] _ in
-        self?.view.step(level: recorder.level)
-      }
-    }
+    apply()
+  }
+
+  func idle() {
+    view.mode = "idle"
+    view.text = view.hover ? hint : ""
+    apply()
   }
 
   func hide() {
+    if alwaysOn { return idle() }
     guard panel.isVisible else { return }
     NSAnimationContext.runAnimationGroup({ ctx in
       ctx.duration = 0.2
@@ -313,6 +434,10 @@ func handle(_ line: String) {
     orb.show(mode: parts[1], text: parts.count > 2 ? parts[2] : "")
   case "hide":
     orb.hide()
+  case "pill" where parts.count >= 2:
+    orb.alwaysOn = parts[1] == "on"
+    if parts.count > 2 { orb.hint = parts[2] }
+    orb.alwaysOn ? orb.idle() : orb.hide()
   case "sound" where parts.count >= 2:
     if let s = NSSound(named: NSSound.Name(parts[1])) {
       s.volume = 0.35
