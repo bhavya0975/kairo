@@ -16,6 +16,11 @@ import { accessibilityTrusted } from './mac/computer.js';
 import { Speaker, kokoroInstalled } from './tts.js';
 import { loadMemory, saveMemory, cleanProfile, recordTask } from './memory.js';
 
+// "Hey Kairo" and how speech recognizers tend to spell it, at the start of what was said.
+// Only a greeting at the very start ("Hey Kairo, …"), for push-to-talk and follow-ups.
+const WAKE_LEAD = /^\s*(?:(?:hey|hi|ok(?:ay)?)[\s,]+)?(?:kairo|cairo|kairos|kyron)\b[\s,.!?:;-]*/i;
+const WAKE_NAME = /^.*?\b(?:hey |hi |ok(?:ay)? )?(?:kairo|cairo|kyro|kiro|kairos|kyra|kero|chiro|kyron|gyro|kairoh)(?:'s)?\b[\s,.!?:;-]*/is;
+
 const WEB_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'web');
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css',
@@ -65,7 +70,9 @@ export async function startServer({ port } = {}) {
       if (!text) return;
       const source = current?.source;
       setTimeout(async () => {
+        if (cfg.wake) helper?.wake('pause'); // never hear its own voice
         const finished = await speaker.speak(text); // after the chime
+        if (cfg.wake && phase === 'idle') helper?.wake('resume');
         // Real-time conversation: answer out loud, then listen for a follow-up.
         if (finished && cfg.converse && source === 'voice' && cfg.stt && helper && phase === 'idle' && !agent.running) listen(true, true);
       }, 250);
@@ -141,7 +148,7 @@ export async function startServer({ port } = {}) {
       phase = 'transcribing';
       helper.sound('Pop');
       helper.show('think');
-      const text = await transcribe(file, cfg.stt);
+      const text = (await transcribe(file, cfg.stt)).replace(WAKE_LEAD, '');
       if (!text) return helper.show('error', "Couldn't make that out", 2500);
       if (agent.running) return;
       helper.show('think', text);
@@ -214,7 +221,6 @@ export async function startServer({ port } = {}) {
   // "Hey Kairo": the request audio (from the name on) goes to Whisper when a voice key exists,
   // because it is more accurate than on-device recognition. The on-device text is the fallback.
   let wakeAudio = null;
-  const WAKE_NAME = /^.*?\b(?:hey |hi |ok(?:ay)? )?(?:kairo|cairo|kyro|kiro|kairos|kyra|kero|chiro|kyron|gyro|kairoh)(?:'s)?\b[\s,.!?:;-]*/is;
   const refineWake = async (onDevice) => {
     const file = wakeAudio;
     wakeAudio = null;
