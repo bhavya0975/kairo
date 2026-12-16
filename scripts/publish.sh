@@ -8,6 +8,10 @@ if [[ -z "$USER_NAME" ]]; then
   echo "Usage: ./scripts/publish.sh <your-github-username>"
   exit 1
 fi
+if [[ "$USER_NAME" == "your-github-username" || "$USER_NAME" == "YOUR_USERNAME" ]]; then
+  echo "Replace 'your-github-username' with your real GitHub username, e.g. ./scripts/publish.sh bhavya-dev"
+  exit 1
+fi
 if [[ ! "$USER_NAME" =~ ^[A-Za-z0-9-]+$ ]]; then
   echo "That doesn't look like a GitHub username."
   exit 1
