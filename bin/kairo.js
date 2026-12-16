@@ -121,6 +121,11 @@ async function doctor() {
     const conflict = await helperMod.globeKeyConflict();
     line(!conflict, 'Fn (🌐) key free for push-to-talk', conflict ? `It's set to "${conflict}". System Settings > Keyboard > "Press 🌐 key to" > Do Nothing.` : '');
   }
+  {
+    const { kokoroInstalled } = await import('../src/tts.js');
+    const k = kokoroInstalled();
+    line(cfg.speak !== 'kokoro' || k, `Spoken answers: ${cfg.speak}${cfg.speak === 'kokoro' ? (k ? ' (installed)' : ' (downloads the first time Kairo speaks)') : ''}`, 'Nothing to do: Kairo installs Kokoro by itself. Or set KAIRO_SPEAK=say.');
+  }
   line(Boolean(cfg.stt), `Voice (speech-to-text): ${cfg.stt ? cfg.stt.provider + ' Whisper' : 'off'}`, 'Add a free Groq key (console.groq.com/keys): "kairo setup" or GROQ_API_KEY.');
 
   console.log(ok ? c.green('\nAll good. Run "kairo".\n') : c.yellow('\nFix the items above, then run "kairo doctor" again.\n'));

@@ -29,9 +29,9 @@ I think it belongs to everyone, so I built it in the open. Read every line, run 
 
 **One key.** Triple-tap **Fn** and talk, hands-free. Or hold Fn and let go. Press again to stop.
 
-**Always there.** A tiny glass pill sits at the bottom of your screen, like Wispr Flow. Click it to talk. It turns into a live waveform while Kairo listens and works.
+**Always there.** A tiny glass pill sits at the bottom of your screen, like Wispr Flow. Click it to talk. It springs open into a bubble with a liquid orb that moves with your voice, then shows each step: *Opening Safari*, *Typing*, *Done*.
 
-**A tiny orb.** It sits at the bottom of your screen, moves with your voice, then shows each step: *Opening Safari*, *Typing*, *Done*.
+**It talks back.** Answers are spoken by [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M), a free open-source voice model that runs on your Mac. No key, nothing leaves your machine.
 
 **Speed.** Kairo reads the screen's buttons and fields as text instead of screenshotting every click, and it takes shortcuts whenever it can.
 
@@ -39,7 +39,7 @@ I think it belongs to everyone, so I built it in the open. Read every line, run 
 
 **Safe by default.** It asks before running scripts, ignores instructions hidden in web pages, and only listens on `127.0.0.1`.
 
-**Zero dependencies.** Plain Node.js and macOS built-ins. Nothing to `npm install`.
+**Zero dependencies.** Plain Node.js and macOS built-ins. Nothing to `npm install`. (The Kokoro voice downloads itself into `~/.kairo/tts` the first time Kairo speaks, about 500 MB. Until then the macOS voice answers.)
 
 <br />
 
@@ -127,6 +127,8 @@ Change them in `kairo setup`, in the web app, or with environment variables (a `
 | `GROQ_API_KEY` · `ANTHROPIC_API_KEY` · `OPENAI_API_KEY` · `OPENROUTER_API_KEY` | Keys from the environment instead of the Keychain |
 | `KAIRO_HOTKEY` | `fn` (default) · `right_option` · `right_command` · `ctrl+alt+k` · `off` |
 | `KAIRO_PILL` | `on` (default) · `off` hides the pill when Kairo is idle |
+| `KAIRO_SPEAK` | `kokoro` (default, open source, local) · `say` (macOS voice) · `off` |
+| `KAIRO_TTS_VOICE` | Kokoro voice: `af_heart` (default), `af_bella`, `am_michael`, `bf_emma`, `bm_george`… |
 | `KAIRO_STT_LANGUAGE` | Language hint for Whisper, e.g. `en`, `hi` |
 | `KAIRO_VISION` | `true` / `false`: allow screenshots |
 | `KAIRO_CONFIRM` | `false` to stop asking before scripts. Not recommended |
@@ -150,9 +152,10 @@ Change them in `kairo setup`, in the web app, or with environment variables (a `
                                                     │
                                                     ▼
                          agent loop ◄──► your model (your key)
-                             │
-                             ▼
-     macOS: Accessibility tree · mouse & keys · AppleScript · screenshots
+                             │                      │
+                             ▼                      ▼ answer
+     macOS: Accessibility tree · mouse & keys    Kokoro (local) ─► speaker
+            AppleScript · screenshots
 ```
 
 | Path | Role |

@@ -14,4 +14,6 @@ You should have received a copy of the GNU Affero General Public License
 along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 Third-party:
+- Kokoro-82M voice model (hexgrad, Apache-2.0) and kokoro-js (Apache-2.0), downloaded on
+  first use into ~/.kairo/tts; not bundled with Kairo
 - Poppins font (web/fonts) by Indian Type Foundry, SIL Open Font License 1.1 (web/fonts/OFL.txt)

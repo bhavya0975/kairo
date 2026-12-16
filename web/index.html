@@ -65,7 +65,7 @@
       </div>
     </form>
     <div class="subbar">
-      <label class="toggle"><input type="checkbox" id="speak" /><span class="track"></span> Read answers aloud</label>
+      <label class="toggle"><input type="checkbox" id="speak" /><span class="track"></span> Speak answers</label>
       <span id="hotkeyHint"></span>
       <span class="legal">Free and open source · <a href="https://github.com/bhavya0975/kairo" target="_blank" rel="noopener">GitHub</a> · <a href="https://www.gnu.org/licenses/agpl-3.0.html" target="_blank" rel="noopener">AGPL-3.0</a></span>
     </div>
@@ -88,6 +88,28 @@
         <label class="field">Groq key <input id="voiceKey" type="password" placeholder="gsk_… free at console.groq.com" autocomplete="off" /></label>
       </div>
       <p class="hint" id="voiceHint"></p>
+      <div class="section-label">Spoken answers</div>
+      <div class="card form">
+        <label class="field">Engine
+          <select id="speakMode">
+            <option value="kokoro">Kokoro (free, open source)</option>
+            <option value="say">macOS voice</option>
+            <option value="off">Off</option>
+          </select>
+        </label>
+        <label class="field" id="ttsVoiceRow">Voice
+          <select id="ttsVoice">
+            <option value="af_heart">Heart (US)</option>
+            <option value="af_bella">Bella (US)</option>
+            <option value="af_nicole">Nicole (US, soft)</option>
+            <option value="am_michael">Michael (US)</option>
+            <option value="am_fenrir">Fenrir (US)</option>
+            <option value="bf_emma">Emma (UK)</option>
+            <option value="bm_george">George (UK)</option>
+          </select>
+        </label>
+      </div>
+      <p class="hint" id="ttsHint"></p>
       <div class="section-label">Safety</div>
       <div class="card form">
         <label class="field toggle-row">Ask before running scripts <span class="toggle"><input type="checkbox" id="confirmRisky" /><span class="track"></span></span></label>

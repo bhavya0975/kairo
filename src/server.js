@@ -13,6 +13,7 @@ import { PROVIDERS } from './providers/index.js';
 import { startHelper, promptTask, notify, confirmNative, globeKeyConflict } from './mac/helper.js';
 import { transcribe } from './stt.js';
 import { accessibilityTrusted } from './mac/computer.js';
+import { Speaker, kokoroInstalled } from './tts.js';
 
 const WEB_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'web');
 const TYPES = {
@@ -45,6 +46,10 @@ export async function startServer({ port } = {}) {
   // Native helper: global hotkey + microphone + floating status pill (like Skydive).
   let helper = null;
 
+  // Spoken answers. Kokoro loads in the background; until then the macOS voice fills in.
+  const speaker = new Speaker({ mode: cfg.speak, voice: cfg.ttsVoice, log: (m) => console.log(`[kairo] ${m}`) });
+  if (cfg.speak === 'kokoro' && kokoroInstalled()) speaker.prepare();
+
   let agent = new Agent(cfg, confirm);
   const wire = (a) => {
     for (const ev of ['status', 'assistant', 'tool', 'tool_result', 'done', 'error']) a.on(ev, (d) => broadcast(ev, d));
@@ -55,12 +60,14 @@ export async function startServer({ port } = {}) {
     a.on('done', ({ text }) => {
       helper?.sound('Glass');
       helper?.show('done', text || 'Done.', 6000);
+      if (text) setTimeout(() => speaker.speak(text), 250); // after the chime
     });
     a.on('error', ({ message }) => helper?.show('error', message, 6000));
   };
   wire(agent);
 
   const startTask = (task, source = 'ui') => {
+    speaker.stop();
     broadcast('user', { text: task, source });
     agent
       .run(task)
@@ -144,6 +151,7 @@ export async function startServer({ port } = {}) {
   };
 
   const onKeyDown = () => {
+    speaker.stop(); // any press silences a spoken answer
     keyIsDown = true;
     swallowUp = false;
     if (phase === 'listening' || agent.running || phase !== 'idle') {
@@ -194,7 +202,10 @@ export async function startServer({ port } = {}) {
       if (phase === 'listening' && !handsFree) helper.cancelRecording();
       return;
     }
-    if (ev === 'hotkey' || ev === 'click') activate();
+    if (ev === 'hotkey' || ev === 'click') {
+      speaker.stop();
+      activate();
+    }
   };
 
   const hotkeyStatus = { combo: cfg.hotkey, active: false, error: null, voice: cfg.stt?.provider || null, warning: null };
@@ -292,11 +303,13 @@ export async function startServer({ port } = {}) {
           });
         }
         case 'GET /api/config':
-          return send(200, { ...publicConfig(cfg), hotkeyStatus });
+          return send(200, { ...publicConfig(cfg), hotkeyStatus, ttsStatus: speaker.status });
         case 'POST /api/config': {
           if (agent.running) return send(409, { error: 'Stop the current task first.' });
-          const { provider, model, apiKey, baseUrl, confirmRisky, voiceKey } = body;
+          const { provider, model, apiKey, baseUrl, confirmRisky, voiceKey, speak, ttsVoice } = body;
           if (provider && !PROVIDERS[provider]) return send(400, { error: 'Unknown provider' });
+          if (speak && !['kokoro', 'say', 'off'].includes(speak)) return send(400, { error: 'Unknown speak mode' });
+          if (ttsVoice && !/^[a-z]{2}_[a-z]+$/.test(ttsVoice)) return send(400, { error: 'Bad voice name' });
           const keys = {};
           if (apiKey) keys[provider || cfg.provider] = apiKey;
           if (voiceKey) keys.groq = voiceKey;
@@ -305,14 +318,23 @@ export async function startServer({ port } = {}) {
             model: model ?? cfg.model,
             baseUrl: baseUrl ?? cfg.baseUrl,
             confirmRisky: confirmRisky ?? cfg.confirmRisky,
+            speak: speak ?? cfg.speak,
+            ttsVoice: ttsVoice ?? cfg.ttsVoice,
             keys,
           });
           cfg = loadConfig();
+          if (speaker.mode !== cfg.speak || speaker.voice !== cfg.ttsVoice) {
+            speaker.stop();
+            speaker.mode = cfg.speak;
+            speaker.voice = cfg.ttsVoice;
+            if (cfg.speak === 'kokoro') speaker.prepare();
+            else speaker.status = cfg.speak;
+          }
           hotkeyStatus.voice = cfg.stt?.provider || null;
           agent.removeAllListeners();
           agent = new Agent(cfg, confirm);
           wire(agent);
-          return send(200, { ...publicConfig(cfg), hotkeyStatus });
+          return send(200, { ...publicConfig(cfg), hotkeyStatus, ttsStatus: speaker.status });
         }
         case 'POST /api/task': {
           const task = String(body.text || '').trim();
@@ -329,6 +351,7 @@ export async function startServer({ port } = {}) {
         case 'POST /api/quit':
           send(200, { ok: true });
           stopAll();
+          speaker.close();
           helper?.hide();
           setTimeout(() => {
             helper?.stop();
@@ -359,7 +382,10 @@ export async function startServer({ port } = {}) {
     server.once('error', reject);
     server.listen(port, '127.0.0.1', resolve);
   });
-  server.on('close', () => helper?.stop());
+  server.on('close', () => {
+    helper?.stop();
+    speaker.close();
+  });
   return { server, url: `http://127.0.0.1:${port}/`, port, hotkeyStatus };
 }
 

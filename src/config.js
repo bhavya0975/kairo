@@ -76,6 +76,9 @@ export function loadConfig() {
     maxSteps: Number(env.KAIRO_MAX_STEPS || saved.maxSteps || 40),
     port: Number(env.KAIRO_PORT || saved.port || 4747),
     hotkey: env.KAIRO_HOTKEY || saved.hotkey || 'fn',
+    // Spoken answers: kokoro (free, open source, local) | say (macOS voice) | off.
+    speak: ['kokoro', 'say', 'off'].includes(env.KAIRO_SPEAK || saved.speak) ? env.KAIRO_SPEAK || saved.speak : 'kokoro',
+    ttsVoice: env.KAIRO_TTS_VOICE || saved.ttsVoice || 'af_heart',
     // The always-there pill at the bottom of the screen. KAIRO_PILL=off hides it when idle.
     pill: (env.KAIRO_PILL ?? String(saved.pill ?? true)) !== 'off' && (env.KAIRO_PILL ?? String(saved.pill ?? true)) !== 'false',
     // Screenshots need a vision model. Text-only models still work through the UI tree.
@@ -105,6 +108,8 @@ export function publicConfig(cfg) {
     confirmRisky: cfg.confirmRisky,
     hotkey: cfg.hotkey,
     voice: cfg.stt ? cfg.stt.provider : null,
+    speak: cfg.speak,
+    ttsVoice: cfg.ttsVoice,
     providers: Object.fromEntries(
       Object.entries(PROVIDERS).map(([id, p]) => [id, { label: p.label, defaultModel: p.defaultModel, needsKey: p.needsKey }])
     ),

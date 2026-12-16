@@ -81,3 +81,12 @@ test('read-only shell commands skip approval, others do not', async () => {
   assert.equal(needsApproval('run_applescript', { script: 'beep' }), true);
   assert.equal(needsApproval('click', {}), false);
 });
+
+test('spoken answers: markdown stripped, long text cut at a sentence, short pieces glued', async () => {
+  const { speakable, sentences } = await import('../src/tts.js');
+  assert.equal(speakable('The front app is **Google Chrome**. See https://x.com/a'), 'The front app is Google Chrome. See the link');
+  const long = 'This is a sentence that goes on. '.repeat(40);
+  const cut = speakable(long);
+  assert.ok(cut.length <= 600 && cut.endsWith('.'));
+  assert.deepEqual(sentences('Done. Safari is open and ready for you. Anything else?'), ['Done. Safari is open and ready for you.', 'Anything else?']);
+});

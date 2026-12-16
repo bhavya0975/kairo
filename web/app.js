@@ -114,10 +114,6 @@ events.addEventListener('done', (e) => {
   const m = rich('msg assistant final', text || 'Done.');
   m.append(el('span', 'meta', `${n} steps · ${seconds}s`));
   add(m);
-  if ($('speak').checked && text && 'speechSynthesis' in window) {
-    speechSynthesis.cancel();
-    speechSynthesis.speak(new SpeechSynthesisUtterance(text.replace(/[*`]/g, '')));
-  }
 });
 events.addEventListener('error', (e) => {
   if (!e.data) return; // connection hiccup, EventSource retries by itself
@@ -270,6 +266,7 @@ async function loadConfig() {
   );
   renderHotkeyHint();
   loadHealth();
+  $('speak').checked = config.speak !== 'off';
   if (config.providers[config.provider]?.needsKey && !config.hasKey) openSettings();
 }
 function renderHotkeyHint() {
@@ -322,6 +319,9 @@ function fillSettings() {
   $('confirmRisky').checked = config.confirmRisky;
   $('apiKey').value = '';
   $('voiceKey').value = '';
+  $('speakMode').value = config.speak;
+  $('ttsVoice').value = config.ttsVoice;
+  syncSpeakFields();
   $('voiceHint').textContent = config.voice
     ? `Voice is on (${config.voice === 'groq' ? 'Groq Whisper, free' : 'OpenAI Whisper'}).`
     : 'Get a free key at console.groq.com. Then press the shortcut and talk.';
@@ -335,6 +335,27 @@ function syncProviderFields() {
   $('keyHint').textContent =
     id === config.provider && config.hasKey ? 'A key is saved. Leave empty to keep it.' : p.needsKey ? 'Required for this provider.' : 'Optional for this provider.';
 }
+const TTS_STATUS = {
+  installing: 'Downloading the Kokoro voice (one time). The macOS voice speaks until it is ready.',
+  loading: 'Loading the Kokoro voice…',
+  starting: 'Kokoro starts the first time Kairo speaks.',
+  ready: 'Kokoro is ready. Runs on your Mac, nothing leaves it.',
+  fallback: 'Kokoro could not start, so the macOS voice is used.',
+};
+function syncSpeakFields() {
+  const mode = $('speakMode').value;
+  $('ttsVoiceRow').hidden = mode !== 'kokoro';
+  $('ttsHint').textContent = mode === 'kokoro' ? TTS_STATUS[config.ttsStatus] || '' : mode === 'say' ? 'Uses the voice built into macOS.' : '';
+}
+$('speakMode').onchange = syncSpeakFields;
+// Quick toggle under the input: on = the engine picked in Settings (Kokoro by default).
+$('speak').onchange = async () => {
+  try {
+    config = { ...config, ...(await api('/api/config', { speak: $('speak').checked ? (config.speak !== 'off' ? config.speak : 'kokoro') : 'off' })) };
+  } catch (err) {
+    add(el('div', 'msg error', err.message));
+  }
+};
 function openSettings() {
   fillSettings();
   dlg.showModal();
@@ -351,7 +372,10 @@ dlg.addEventListener('close', async () => {
       apiKey: $('apiKey').value.trim() || undefined,
       confirmRisky: $('confirmRisky').checked,
       voiceKey: $('voiceKey').value.trim() || undefined,
+      speak: $('speakMode').value,
+      ttsVoice: $('ttsVoice').value,
     });
+    $('speak').checked = config.speak !== 'off';
     renderHotkeyHint();
     loadHealth();
   } catch (err) {
