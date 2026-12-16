@@ -29,7 +29,8 @@ export async function transcribe(wavPath, stt, signal) {
 }
 
 // Whisper sometimes "hears" these on near-silence.
-const HALLUCINATIONS = /^(thank you\.?|thanks for watching!?|you|\.|bye\.?)$/i;
+// Whisper "hears" these in silence or background noise.
+const HALLUCINATIONS = /^(thank you( (so much|very much))?( for watching)?[.!]?|thanks( for watching)?[.!]?|you|\.+|bye[.!]?|gracias[.!]?|merci[.!]?|danke[.!]?|obrigad[oa][.!]?|ありがとうございました。?|谢谢[。！]?|subtitles by .*|\[music\]|\(music\)|music|♪+)$/i;
 
 export function cleanTranscript(text) {
   const t = text.trim();

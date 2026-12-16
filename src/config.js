@@ -75,7 +75,9 @@ export function loadConfig() {
     confirmRisky: (env.KAIRO_CONFIRM ?? String(saved.confirmRisky ?? true)) !== 'false',
     maxSteps: Number(env.KAIRO_MAX_STEPS || saved.maxSteps || 40),
     port: Number(env.KAIRO_PORT || saved.port || 4747),
-    hotkey: env.KAIRO_HOTKEY || saved.hotkey || 'fn',
+    // Voice key. Double-tap Control by default: fn clashes with the emoji picker on many Macs.
+    hotkey: env.KAIRO_HOTKEY || saved.hotkey || 'control',
+    taps: Number(env.KAIRO_TAPS || saved.taps) >= 1 ? Math.min(4, Number(env.KAIRO_TAPS || saved.taps)) : null,
     // Spoken answers: kokoro (free, open source, local) | say (macOS voice) | off.
     speak: ['kokoro', 'say', 'off'].includes(env.KAIRO_SPEAK || saved.speak) ? env.KAIRO_SPEAK || saved.speak : 'kokoro',
     ttsVoice: env.KAIRO_TTS_VOICE || saved.ttsVoice || 'af_heart',
@@ -99,6 +101,18 @@ function sttConfig(env, keyFor) {
   return null;
 }
 
+/** How many taps start hands-free voice: 2 for modifier keys, 3 for fn (fewer accidents). */
+export function tapCount(cfg) {
+  return cfg.taps || (/^(fn|globe)$/i.test(cfg.hotkey) ? 3 : 2);
+}
+
+/** "Double-tap control" / "Triple-tap fn" / "Press ctrl+alt+k". */
+export function shortcutLabel(cfg) {
+  const key = String(cfg.hotkey).replace(/_/g, ' ');
+  if (/\+/.test(key)) return `Press ${key}`;
+  return `${['', 'Tap', 'Double-tap', 'Triple-tap', 'Quadruple-tap'][tapCount(cfg)]} ${key}`;
+}
+
 export function publicConfig(cfg) {
   return {
     provider: cfg.provider,
@@ -107,6 +121,8 @@ export function publicConfig(cfg) {
     hasKey: Boolean(cfg.apiKey),
     confirmRisky: cfg.confirmRisky,
     hotkey: cfg.hotkey,
+    taps: tapCount(cfg),
+    shortcut: shortcutLabel(cfg),
     voice: cfg.stt ? cfg.stt.provider : null,
     speak: cfg.speak,
     ttsVoice: cfg.ttsVoice,

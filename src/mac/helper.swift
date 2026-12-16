@@ -169,7 +169,7 @@ final class Orb {
   var text = ""
   var hover = false
   var alwaysOn = false
-  var hint = "Click or triple-tap fn to talk"
+  var hint = "Click to talk"
   var timer: Timer?
   var t: CGFloat = 0
   var level: CGFloat = 0
@@ -546,15 +546,20 @@ func handle(_ line: String) {
 let args = CommandLine.arguments
 
 func startModMode(_ name: String) {
-  let keys: [String: (UInt16, NSEvent.ModifierFlags)] = [
-    "fn": (63, .function), "globe": (63, .function),
-    "right_option": (61, .option), "right_alt": (61, .option),
-    "right_command": (54, .command), "right_cmd": (54, .command),
-    "right_control": (62, .control), "right_ctrl": (62, .control),
-    "right_shift": (60, .shift),
+  // Left and right keys both count for "control", "option", "command" and "shift".
+  let keys: [String: ([UInt16], NSEvent.ModifierFlags)] = [
+    "fn": ([63], .function), "globe": ([63], .function),
+    "control": ([59, 62], .control), "ctrl": ([59, 62], .control),
+    "option": ([58, 61], .option), "alt": ([58, 61], .option),
+    "command": ([55, 54], .command), "cmd": ([55, 54], .command),
+    "shift": ([56, 60], .shift),
+    "right_option": ([61], .option), "right_alt": ([61], .option),
+    "right_command": ([54], .command), "right_cmd": ([54], .command),
+    "right_control": ([62], .control), "right_ctrl": ([62], .control),
+    "right_shift": ([60], .shift),
   ]
-  guard let (code, flag) = keys[name] else {
-    fputs("Unknown key \"\(name)\". Use fn, right_option, right_command, right_control or right_shift.\n", stderr)
+  guard let (codes, flag) = keys[name] else {
+    fputs("Unknown key \"\(name)\". Use control, option, command, shift, fn or right_option.\n", stderr)
     exit(2)
   }
   if !AXIsProcessTrusted() {
@@ -562,22 +567,16 @@ func startModMode(_ name: String) {
     exit(3)
   }
   var isDown = false
-  var spoiled = false  // another key was used while holding
-  NSEvent.addGlobalMonitorForEvents(matching: [.flagsChanged, .keyDown]) { e in
-    if e.type == .keyDown {
-      if isDown && !spoiled {
-        spoiled = true
-        emit("cancel")
-      }
-      return
+  var spoiled = false  // the key was used as a modifier (ctrl+C, ctrl+click…): not a voice press
+  let spoil = {
+    if isDown && !spoiled {
+      spoiled = true
+      emit("cancel")
     }
-    if e.keyCode != code {
-      if isDown && !spoiled {
-        spoiled = true
-        emit("cancel")
-      }
-      return
-    }
+  }
+  NSEvent.addGlobalMonitorForEvents(matching: [.flagsChanged, .keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel]) { e in
+    if e.type != .flagsChanged { return spoil() }
+    if !codes.contains(e.keyCode) { return spoil() }  // another modifier joined in
     let pressed = e.modifierFlags.contains(flag)
     if pressed && !isDown {
       isDown = true

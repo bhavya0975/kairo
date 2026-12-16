@@ -32,7 +32,10 @@ const ANSI = {
 const CARBON_MODS = { cmd: 256, command: 256, shift: 512, alt: 2048, option: 2048, opt: 2048, ctrl: 4096, control: 4096 };
 
 // Single keys watched on their own (hold to talk, like Wispr Flow).
-export const SOLO_KEYS = ['fn', 'globe', 'right_option', 'right_alt', 'right_command', 'right_cmd', 'right_control', 'right_ctrl', 'right_shift'];
+export const SOLO_KEYS = [
+  'control', 'ctrl', 'option', 'alt', 'command', 'cmd', 'shift', 'fn', 'globe',
+  'right_option', 'right_alt', 'right_command', 'right_cmd', 'right_control', 'right_ctrl', 'right_shift',
+];
 
 /**
  * "fn" -> { mode: 'mod', key: 'fn' }

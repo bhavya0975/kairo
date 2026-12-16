@@ -87,6 +87,10 @@ events.addEventListener('assistant', (e) => {
 });
 events.addEventListener('tool', (e) => {
   const { id, name, args } = JSON.parse(e.data);
+  if (name === 'remember') {
+    add(el('div', 'learned', `Learned: ${args?.fact || ''}`));
+    return;
+  }
   const row = el('div', 'step');
   row.append(el('span', 'name', name), el('span', 'args', short(args)));
   steps.set(id, row);
@@ -267,7 +271,10 @@ async function loadConfig() {
   renderHotkeyHint();
   loadHealth();
   $('speak').checked = config.speak !== 'off';
-  if (config.providers[config.provider]?.needsKey && !config.hasKey) openSettings();
+  memory = await api('/api/memory').catch(() => ({ profile: {}, facts: [], stats: {} }));
+  renderPersonal();
+  if (!memory.onboarded) openOnboarding();
+  else if (config.providers[config.provider]?.needsKey && !config.hasKey) openSettings();
 }
 function renderHotkeyHint() {
   const hk = config.hotkeyStatus;
@@ -279,7 +286,7 @@ function renderHotkeyHint() {
       ? `Shortcut off: ${hk.error}`
       : hk.active && hk.voice
         ? solo
-          ? `Triple-tap ${key} or hold it to talk`
+          ? `${hk.shortcut} or hold it to talk`
           : `Press ${key} anywhere and talk`
         : hk.active
           ? `Press ${key} to type a task. Add a free Groq key to talk.`
@@ -384,5 +391,188 @@ dlg.addEventListener('close', async () => {
 });
 
 syncSend();
+// ---------- personal: greeting, shortcut keys, stats, share ----------
+let memory = { profile: {}, facts: [], stats: {} };
+const REPO = 'https://github.com/bhavya0975/kairo';
+const KEY_CAP = { control: '⌃ control', ctrl: '⌃ control', option: '⌥ option', alt: '⌥ option', command: '⌘ command', cmd: '⌘ command', shift: '⇧ shift', fn: 'fn', globe: 'fn' };
+
+function keyCaps(box) {
+  const hk = config?.hotkeyStatus;
+  if (!box || !hk) return;
+  const name = String(hk.combo).toLowerCase();
+  const cap = KEY_CAP[name] || KEY_CAP[name.replace(/^right_/, '')] || name.replace(/_/g, ' ');
+  const n = hk.combo.includes('+') ? 1 : hk.taps || 2;
+  box.replaceChildren(...Array.from({ length: n }, () => el('kbd', null, hk.combo.includes('+') ? prettyCombo(hk.combo) : cap)));
+}
+
+function shareLink(text, label = 'Share') {
+  const a = el('a', 'share', label);
+  a.href = `https://x.com/intent/post?text=${encodeURIComponent(text)}`;
+  a.target = '_blank';
+  a.rel = 'noopener';
+  return a;
+}
+
+function renderPersonal() {
+  const p = memory.profile || {};
+  const h = new Date().getHours();
+  const part = h < 5 ? 'Up late' : h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
+  if ($('greeting')) $('greeting').textContent = p.name ? `${part}, ${p.name}.` : '';
+  keyCaps($('heroKeys'));
+  if ($('heroHint') && config?.hotkeyStatus) $('heroHint').textContent = `${config.hotkeyStatus.shortcut} anywhere, or click the pill at the bottom of your screen, and just say it.`;
+  const st = memory.stats || {};
+  const line = $('statsLine');
+  if (line && st.tasks) {
+    line.hidden = false;
+    const txt = el('span');
+    txt.append('Kairo has done ', el('b', null, `${st.tasks} task${st.tasks === 1 ? '' : 's'}`), ' for you');
+    line.replaceChildren(txt, shareLink(`My Mac has done ${st.tasks} things for me just by voice, with Kairo. Free and open source: ${REPO}`));
+  }
+}
+
+events.addEventListener('stats', (e) => {
+  const { stats, task, seconds } = JSON.parse(e.data);
+  memory.stats = stats;
+  const last = [...feed.querySelectorAll('.msg.final')].pop();
+  if (!last || !task) return;
+  const said = task.length > 90 ? task.slice(0, 87) + '…' : task;
+  last.append(shareLink(`I told my Mac "${said}" and Kairo did it in ${seconds}s. Free and open source: ${REPO}`, 'Share this'));
+});
+
+// ---------- onboarding ----------
+const APPS = ['Chrome', 'Safari', 'Arc', 'Mail', 'Gmail', 'Calendar', 'Notes', 'Notion', 'Slack', 'WhatsApp', 'Messages', 'Spotify', 'VS Code', 'Figma', 'Finder', 'Zoom', 'Excel', 'ChatGPT'];
+const ob = $('onboard');
+let obStep = 0;
+
+function obShow(step) {
+  obStep = step;
+  ob.querySelectorAll('.ob-step').forEach((s) => (s.hidden = Number(s.dataset.step) !== step));
+  ob.querySelectorAll('.ob-progress i').forEach((d, i) => d.classList.toggle('on', i <= step));
+  $('obBack').hidden = step === 0;
+  $('obSkip').hidden = step === 2;
+  $('obNext').textContent = step === 2 ? 'Start using Kairo' : 'Continue';
+  if (step === 2) obShortcut();
+}
+
+async function obShortcut() {
+  const hk = config.hotkeyStatus || {};
+  $('obShortcutText').textContent = `${hk.shortcut || 'Double-tap control'} anywhere and talk. Or click the little pill at the bottom of your screen. I stop listening when you go quiet.`;
+  keyCaps($('obKeys'));
+  $('obVoiceKey').hidden = Boolean(config.voice);
+  const { checks } = await api('/api/health').catch(() => ({ checks: [] }));
+  $('obChecks').replaceChildren(
+    ...checks.filter((c) => c.id !== 'voice').map((c) => {
+      const li = el('li', c.ok ? 'ok' : 'todo');
+      const body = el('div');
+      body.append(el('span', null, c.title));
+      if (!c.ok) body.append(el('span', 'fix', c.fix));
+      li.append(el('span', 'mark'), body);
+      return li;
+    })
+  );
+}
+
+function openOnboarding() {
+  const p = memory.profile || {};
+  $('obName').value = p.name || '';
+  $('obAbout').value = p.about || '';
+  $('obLang').value = p.language || '';
+  const picked = new Set(p.apps || []);
+  $('obApps').replaceChildren(
+    ...APPS.map((name) => {
+      const b = el('button', picked.has(name) ? 'on' : '', name);
+      b.type = 'button';
+      b.onclick = () => b.classList.toggle('on');
+      return b;
+    })
+  );
+  $('obStyle').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === (p.style || 'short')));
+  obShow(0);
+  if (!ob.open) ob.showModal();
+}
+$('obStyle').querySelectorAll('button').forEach((b) => (b.onclick = () => $('obStyle').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b))));
+$('obBack').onclick = () => obShow(Math.max(0, obStep - 1));
+$('obSkip').onclick = () => obShow(obStep + 1);
+ob.addEventListener('cancel', (e) => e.preventDefault()); // Esc: stay; use Skip / Start
+$('obNext').onclick = async () => {
+  if (obStep < 2) return obShow(obStep + 1);
+  const profile = {
+    name: $('obName').value,
+    about: $('obAbout').value,
+    apps: [...$('obApps').querySelectorAll('button.on')].map((b) => b.textContent),
+    style: $('obStyle').querySelector('button.on')?.dataset.v || 'short',
+    language: $('obLang').value,
+  };
+  try {
+    memory = await api('/api/memory', { profile, onboarded: true });
+    const groq = $('obGroq').value.trim();
+    if (groq) config = await api('/api/config', { voiceKey: groq });
+  } catch (err) {
+    add(el('div', 'msg error', err.message));
+  }
+  ob.close();
+  renderPersonal();
+  renderHotkeyHint();
+  loadHealth();
+  if (config.providers[config.provider]?.needsKey && !config.hasKey) openSettings();
+};
+
+// ---------- memory panel ----------
+const memDlg = $('memoryDlg');
+function memRow(k, v, onRemove) {
+  const r = el('div', 'item');
+  if (k) r.append(el('span', 'k', k));
+  r.append(el('span', 'v', v));
+  if (onRemove) {
+    const x = el('button', 'x', '×');
+    x.type = 'button';
+    x.title = 'Forget this';
+    x.onclick = onRemove;
+    r.append(x);
+  }
+  return r;
+}
+function renderMemory() {
+  const p = memory.profile || {};
+  const rows = [
+    ['Name', p.name], ['About', p.about], ['Apps', (p.apps || []).join(', ')],
+    ['Answers', p.style === 'detailed' ? 'A bit more detail' : 'Short'], ['Language', p.language],
+  ].filter(([, v]) => v);
+  $('memProfile').replaceChildren(...(rows.length ? rows.map(([k, v]) => memRow(k, v)) : [el('div', 'empty-row', 'Nothing yet. Tap Edit profile.')]));
+  const facts = memory.facts || [];
+  $('memFacts').replaceChildren(
+    ...(facts.length
+      ? facts.map((f, i) => memRow(null, f.text, async () => {
+          memory = await api('/api/memory', { facts: facts.filter((_, j) => j !== i) });
+          renderMemory();
+        }))
+      : [el('div', 'empty-row', 'Kairo learns as you talk. Say "remember that I prefer Chrome".')])
+  );
+}
+$('memoryBtn').onclick = async () => {
+  memory = await api('/api/memory').catch(() => memory);
+  renderMemory();
+  memDlg.showModal();
+};
+$('memClose').onclick = () => memDlg.close();
+$('memEdit').onclick = () => {
+  memDlg.close();
+  openOnboarding();
+};
+$('memAdd').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const text = $('memNew').value.trim();
+  if (!text) return;
+  memory = await api('/api/memory', { facts: [...(memory.facts || []), { text, source: 'you' }] });
+  $('memNew').value = '';
+  renderMemory();
+});
+$('memWipe').onclick = async () => {
+  if (!confirm('Forget everything Kairo knows about you? This cannot be undone.')) return;
+  memory = await api('/api/memory', { wipe: true });
+  renderMemory();
+  renderPersonal();
+};
+
 loadConfig().catch((err) => add(el('div', 'msg error', `Could not load config: ${err.message}`)));
 input.focus();

@@ -14,6 +14,9 @@
     <div class="brand"><img src="logo.svg" alt="" width="22" height="22" /> <span>Kairo</span></div>
     <div class="status" id="statusPill"><span id="dot" class="dot"></span><span id="state">Ready</span></div>
     <div class="actions">
+      <button id="memoryBtn" class="icon" title="What Kairo knows about you" aria-label="Memory">
+        <svg viewBox="0 0 24 24" width="18" height="18"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5a3 3 0 0 0-5.8-1A3 3 0 0 0 4 8.5a3.5 3.5 0 0 0 .6 6.3A3 3 0 0 0 9 19a3 3 0 0 0 3-2.5"/><path d="M12 5a3 3 0 0 1 5.8-1A3 3 0 0 1 20 8.5a3.5 3.5 0 0 1-.6 6.3A3 3 0 0 1 15 19a3 3 0 0 1-3-2.5V5Z"/></g></svg>
+      </button>
       <button id="newBtn" class="icon" title="New chat" aria-label="New chat">
         <svg viewBox="0 0 24 24" width="18" height="18"><path fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" d="M12 20H6.5A2.5 2.5 0 0 1 4 17.5v-11A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5V12M12 8v8M8 12h8"/></svg>
       </button>
@@ -29,10 +32,12 @@
   <main id="feed">
     <section id="empty" class="empty">
       <div class="siri" aria-hidden="true"><div class="glow"></div><div class="core"><i></i><i></i><i></i><i></i><i></i></div></div>
+      <div id="greeting" class="greeting"></div>
       <h1>Talk to your Mac.<br /><span class="grad">It does the rest.</span></h1>
       <p class="lede">
-        <span class="keys"><kbd>fn</kbd><kbd>fn</kbd><kbd>fn</kbd></span> Triple-tap fn anywhere, or click the pill at the bottom of your screen, and just say it.
+        <span class="keys" id="heroKeys"></span> <span id="heroHint">anywhere, or click the pill at the bottom of your screen, and just say it.</span>
       </p>
+      <div id="statsLine" class="stats-line" hidden></div>
 
       <div id="setup" class="card setup" hidden>
         <div class="card-head"><span>Finish setting up</span><span id="setupCount" class="count"></span></div>
@@ -119,6 +124,75 @@
         <button id="saveSettings" value="save" class="primary">Save</button>
       </div>
     </form>
+  </dialog>
+
+  <dialog id="onboard" class="onboard">
+    <div class="ob-progress"><i></i><i></i><i></i></div>
+
+    <section class="ob-step" data-step="0">
+      <div class="siri small" aria-hidden="true"><div class="glow"></div><div class="core"><i></i><i></i><i></i><i></i><i></i></div></div>
+      <h2>Hi, I'm Kairo.</h2>
+      <p class="sub">I run your Mac when you talk to me. Tell me a little about you so I get things right. It stays on this Mac.</p>
+      <div class="card form">
+        <label class="field">Your name <input id="obName" placeholder="Bhavya" autocomplete="given-name" /></label>
+      </div>
+      <div class="card form tall">
+        <label class="field col">What do you do?
+          <textarea id="obAbout" rows="3" placeholder="e.g. Founder at Veron Lab. I live in Gmail, Notion and Figma, and I'm in Mumbai."></textarea>
+        </label>
+      </div>
+    </section>
+
+    <section class="ob-step" data-step="1" hidden>
+      <h2>Your Mac, your apps.</h2>
+      <p class="sub">Pick the ones you use. I'll reach for them first.</p>
+      <div id="obApps" class="app-grid"></div>
+      <div class="section-label">How should I answer?</div>
+      <div class="segmented" id="obStyle">
+        <button type="button" data-v="short" class="on">Short</button>
+        <button type="button" data-v="detailed">A bit more detail</button>
+      </div>
+      <div class="card form" style="margin-top:14px">
+        <label class="field">Reply language <input id="obLang" placeholder="Same as I speak" /></label>
+      </div>
+    </section>
+
+    <section class="ob-step" data-step="2" hidden>
+      <h2>Your shortcut.</h2>
+      <p class="sub" id="obShortcutText"></p>
+      <div class="keys big" id="obKeys"></div>
+      <div class="try">Try: <b>"Open Notes and write a packing list for Goa"</b></div>
+      <div id="obVoiceKey" class="card form" hidden>
+        <label class="field">Free Groq key <input id="obGroq" type="password" placeholder="gsk_… from console.groq.com" autocomplete="off" /></label>
+      </div>
+      <ul id="obChecks" class="checks"></ul>
+    </section>
+
+    <div class="ob-actions">
+      <button type="button" id="obBack" class="plain" hidden>Back</button>
+      <button type="button" id="obSkip" class="plain">Skip</button>
+      <button type="button" id="obNext" class="primary">Continue</button>
+    </div>
+  </dialog>
+
+  <dialog id="memoryDlg">
+    <h2>What Kairo knows</h2>
+    <p class="sub">Only on this Mac (~/.kairo/memory.json). Kairo sends it to your model so answers fit you.</p>
+    <div class="section-label">You</div>
+    <div class="card list-plain" id="memProfile"></div>
+    <div class="section-label">Learned</div>
+    <div class="card list-plain" id="memFacts"></div>
+    <form id="memAdd" class="mem-add">
+      <input id="memNew" placeholder="Add something, e.g. I prefer Chrome" maxlength="200" autocomplete="off" />
+      <button class="primary" type="submit">Add</button>
+    </form>
+    <div class="dialog-actions spread">
+      <button type="button" id="memWipe" class="plain danger">Forget everything</button>
+      <span>
+        <button type="button" id="memEdit" class="plain">Edit profile</button>
+        <button type="button" id="memClose" class="primary">Done</button>
+      </span>
+    </div>
   </dialog>
 
   <template id="confirmTpl">

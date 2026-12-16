@@ -84,10 +84,16 @@ def orb(d, x, y, h, bars, text=None, font=None, bg=(28, 28, 31), edge=(60, 60, 6
 def keycap(d, x, y, s, label, fill=(30, 30, 33), edge=(70, 70, 74), ink=LIGHT):
     d.rounded_rectangle([x, y + s * 0.06, x + s, y + s * 1.06], radius=s * 0.18, fill=(8, 8, 9))
     d.rounded_rectangle([x, y, x + s, y + s], radius=s * 0.18, fill=fill, outline=edge, width=max(2, int(s * 0.025)))
+    w = max(2, int(s * 0.022))
+    if label == "control":
+        # Mac control key: caret top right (drawn with lines, no glyph), word bottom left.
+        cx, cy, c = x + s * 0.76, y + s * 0.2, s * 0.08
+        d.line([(cx - c, cy + c * 0.7), (cx, cy - c * 0.3), (cx + c, cy + c * 0.7)], fill=ink, width=w, joint="curve")
+        d.text((x + s * 0.14, y + s * 0.62), "control", font=F(MED, s * 0.17), fill=ink)
+        return
     d.text((x + s * 0.16, y + s * 0.16), label, font=F(MED, s * 0.26), fill=ink)
     # globe glyph drawn with lines (no emoji)
     gx, gy, r = x + s * 0.72, y + s * 0.74, s * 0.12
-    w = max(2, int(s * 0.02))
     d.ellipse([gx - r, gy - r, gx + r, gy + r], outline=MUTE_D, width=w)
     d.ellipse([gx - r * 0.45, gy - r, gx + r * 0.45, gy + r], outline=MUTE_D, width=w)
     d.line([(gx - r, gy), (gx + r, gy)], fill=MUTE_D, width=w)
@@ -114,10 +120,11 @@ def hero(path, W=1280, H=640):
     d.text((M, sy + 36 * S), "Your keys. Free with Groq. AGPL-3.0.", font=fs, fill=MUTE_D)
     track(d, (M, H * S - M - 4 * S), BYLINE, F(MED, 18 * S), MUTE_D, 3 * S)
     # right side: fn keycap + orb
-    k = 150 * S
-    kx, ky = int(W * 0.70) * S, int(H * 0.25) * S
-    keycap(d, kx, ky, k, "fn")
-    track(d, (kx, ky + k + 28 * S), "TRIPLE-TAP AND TALK", F(MED, 17 * S), MUTE_D, 4 * S)
+    k = 118 * S
+    kx, ky = int(W * 0.665) * S, int(H * 0.28) * S
+    keycap(d, kx, ky, k, "control")
+    keycap(d, kx + k + 18 * S, ky, k, "control")
+    track(d, (kx, ky + k + 28 * S), "DOUBLE-TAP AND TALK", F(MED, 17 * S), MUTE_D, 4 * S)
     orb(d, kx - 40 * S, ky + k + 80 * S, 58 * S, VOICE, "Opening Safari", F(MED, 21 * S))
     im.resize((W, H), Image.LANCZOS).save(path)
     print(path)

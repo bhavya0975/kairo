@@ -8,12 +8,13 @@ import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { join, dirname, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Agent } from './agent.js';
-import { loadConfig, saveConfig, publicConfig } from './config.js';
+import { loadConfig, saveConfig, publicConfig, tapCount, shortcutLabel } from './config.js';
 import { PROVIDERS } from './providers/index.js';
 import { startHelper, promptTask, notify, confirmNative, globeKeyConflict } from './mac/helper.js';
 import { transcribe } from './stt.js';
 import { accessibilityTrusted } from './mac/computer.js';
 import { Speaker, kokoroInstalled } from './tts.js';
+import { loadMemory, saveMemory, cleanProfile, recordTask } from './memory.js';
 
 const WEB_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'web');
 const TYPES = {
@@ -51,6 +52,7 @@ export async function startServer({ port } = {}) {
   if (cfg.speak === 'kokoro' && kokoroInstalled()) speaker.prepare();
 
   let agent = new Agent(cfg, confirm);
+  let current = null; // { text, source } of the task being run
   const wire = (a) => {
     for (const ev of ['status', 'assistant', 'tool', 'tool_result', 'done', 'error']) a.on(ev, (d) => broadcast(ev, d));
     a.on('tool', ({ name, args }) => helper?.show('work', describeTool(name, args)));
@@ -62,12 +64,19 @@ export async function startServer({ port } = {}) {
       helper?.show('done', text || 'Done.', 6000);
       if (text) setTimeout(() => speaker.speak(text), 250); // after the chime
     });
+    a.on('done', ({ steps, seconds }) => {
+      try {
+        const stats = recordTask({ steps, seconds, source: current?.source });
+        broadcast('stats', { stats, task: current?.text || '', seconds, steps });
+      } catch {}
+    });
     a.on('error', ({ message }) => helper?.show('error', message, 6000));
   };
   wire(agent);
 
   const startTask = (task, source = 'ui') => {
     speaker.stop();
+    current = { text: task, source };
     broadcast('user', { text: task, source });
     agent
       .run(task)
@@ -82,13 +91,13 @@ export async function startServer({ port } = {}) {
   };
 
   // Voice key, like Wispr Flow:
-  //   triple-tap fn  -> hands-free: talk, it stops by itself when you go quiet
+  //   double-tap control (or triple-tap fn) -> hands-free: talk, it stops when you go quiet
   //   hold fn        -> push-to-talk: talk while holding, release to run
-  //   click the pill -> same as triple-tap
+  //   click the pill -> same as the taps
   //   any of these while Kairo listens -> finish now; while it works -> stop
   // The mic only turns on once a voice press is certain, never for a plain Fn tap.
-  const HOLD_MS = 300; // pressed longer than this = hold
-  const TAP_GAP_MS = 650; // max time between the releases of two taps in a triple-tap
+  const HOLD_MS = 400; // pressed longer than this (with no other key or click) = hold to talk
+  const TAP_GAP_MS = 550; // max time between the releases of two taps
   const debug = process.env.KAIRO_DEBUG ? (...m) => console.log('[kairo]', ...m) : () => {};
   let phase = 'idle'; // idle | listening | transcribing | prompting
   let pressedAt = 0;
@@ -138,7 +147,7 @@ export async function startServer({ port } = {}) {
     }
   };
 
-  /** Triple-tap, pill click, or combo shortcut: start hands-free, or finish / stop. */
+  /** Multi-tap, pill click, or combo shortcut: start hands-free, or finish / stop. */
   const activate = () => {
     if (phase === 'listening') return helper.stopRecording();
     if (agent.running) {
@@ -183,9 +192,9 @@ export async function startServer({ port } = {}) {
     taps = now - lastTapAt < TAP_GAP_MS ? taps + 1 : 1;
     lastTapAt = now;
     debug('tap', taps);
-    if (taps >= 3) {
+    if (taps >= tapCount(cfg)) {
       taps = 0;
-      debug('triple-tap: activate');
+      debug('multi-tap: activate');
       activate();
     }
   };
@@ -208,12 +217,12 @@ export async function startServer({ port } = {}) {
     }
   };
 
-  const hotkeyStatus = { combo: cfg.hotkey, active: false, error: null, voice: cfg.stt?.provider || null, warning: null };
+  const hotkeyStatus = { combo: cfg.hotkey, shortcut: shortcutLabel(cfg), taps: tapCount(cfg), active: false, error: null, voice: cfg.stt?.provider || null, warning: null };
   if (cfg.hotkey && cfg.hotkey !== 'off') {
     try {
       helper = await startHelper(cfg.hotkey, onKey);
       hotkeyStatus.active = true;
-      if (cfg.pill) helper.pill(true, helper.mode === 'mod' && /^(fn|globe)$/.test(cfg.hotkey) ? 'Click or triple-tap fn to talk' : 'Click to talk');
+      if (cfg.pill) helper.pill(true, `Click or ${shortcutLabel(cfg).toLowerCase()} to talk`);
       if (helper.mode === 'mod' && /^(fn|globe)$/.test(cfg.hotkey)) {
         const conflict = await globeKeyConflict();
         if (conflict) {
@@ -298,12 +307,29 @@ export async function startServer({ port } = {}) {
               { id: 'key', ok: !needsKey || Boolean(cfg.apiKey), title: 'AI key added', fix: 'Open Settings and paste your key. Groq is free.' },
               { id: 'voice', ok: Boolean(cfg.stt), title: 'Voice turned on', fix: 'Add a free Groq key in Settings (console.groq.com).' },
               { id: 'access', ok: Boolean(trusted), title: 'Accessibility allowed', fix: 'System Settings > Privacy & Security > Accessibility: turn on your terminal app, then restart Kairo.' },
-              { id: 'shortcut', ok: hotkeyStatus.active && !globe, title: 'Fn key ready', fix: hotkeyStatus.error || (globe ? `System Settings > Keyboard > "Press 🌐 key to": choose "Do Nothing" (now "${globe}").` : 'Restart Kairo.') },
+              { id: 'shortcut', ok: hotkeyStatus.active && !globe, title: `Shortcut ready (${hotkeyStatus.shortcut.toLowerCase()})`, fix: hotkeyStatus.error || (globe ? `System Settings > Keyboard > "Press 🌐 key to": choose "Do Nothing" (now "${globe}").` : 'Restart Kairo.') },
             ],
           });
         }
         case 'GET /api/config':
           return send(200, { ...publicConfig(cfg), hotkeyStatus, ttsStatus: speaker.status });
+        case 'GET /api/memory':
+          return send(200, loadMemory());
+        case 'POST /api/memory': {
+          // Onboarding answers and edits from "What Kairo knows". Kept on this Mac only.
+          const m = loadMemory();
+          if (body.profile) m.profile = cleanProfile(body.profile);
+          if (Array.isArray(body.facts)) {
+            m.facts = body.facts
+              .map((f) => ({ text: String(f?.text ?? f).replace(/\s+/g, ' ').trim().slice(0, 200), source: f?.source || 'you', at: f?.at || new Date().toISOString().slice(0, 10) }))
+              .filter((f) => f.text.length >= 3)
+              .slice(-80);
+          }
+          if (body.onboarded !== undefined) m.onboarded = Boolean(body.onboarded);
+          if (body.wipe) Object.assign(m, { profile: {}, facts: [] });
+          saveMemory(m);
+          return send(200, m);
+        }
         case 'POST /api/config': {
           if (agent.running) return send(409, { error: 'Stop the current task first.' });
           const { provider, model, apiKey, baseUrl, confirmRisky, voiceKey, speak, ttsVoice } = body;

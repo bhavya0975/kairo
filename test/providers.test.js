@@ -90,3 +90,29 @@ test('spoken answers: markdown stripped, long text cut at a sentence, short piec
   assert.ok(cut.length <= 600 && cut.endsWith('.'));
   assert.deepEqual(sentences('Done. Safari is open and ready for you. Anything else?'), ['Done. Safari is open and ready for you.', 'Anything else?']);
 });
+
+test('memory: profile cleaned, prompt built, secrets refused', async () => {
+  const { cleanProfile, memoryPrompt } = await import('../src/memory.js');
+  const p = cleanProfile({ name: '  Bhavya ', apps: ['Chrome', '', 'Notion'], style: 'weird' });
+  assert.deepEqual(p.apps, ['Chrome', 'Notion']);
+  assert.equal(p.style, 'short');
+  const block = memoryPrompt({ profile: p, facts: [{ text: 'Prefers dark mode' }] });
+  assert.match(block, /Name: Bhavya/);
+  assert.match(block, /Prefers dark mode/);
+  assert.equal(memoryPrompt({ profile: {}, facts: [] }), '');
+});
+
+test('memory: remember refuses secrets without touching disk', async () => {
+  const { addFact } = await import('../src/memory.js');
+  assert.equal(addFact('my password is hunter2').ok, false);
+  assert.equal(addFact('card number 4111 1111 1111 1111').ok, false);
+});
+
+test('shortcut: double-tap control by default, triple-tap fn', async () => {
+  const { tapCount, shortcutLabel } = await import('../src/config.js');
+  assert.equal(shortcutLabel({ hotkey: 'control' }), 'Double-tap control');
+  assert.equal(tapCount({ hotkey: 'fn' }), 3);
+  assert.equal(shortcutLabel({ hotkey: 'ctrl+alt+k' }), 'Press ctrl+alt+k');
+  const { parseHotkey } = await import('../src/mac/helper.js');
+  assert.deepEqual(parseHotkey('control'), { mode: 'mod', key: 'control' });
+});

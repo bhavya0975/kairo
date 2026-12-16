@@ -3,14 +3,14 @@
 <br />
 
 **Kairo** is open-source voice control for macOS.
-Triple-tap one key, say what you want. Your Mac does it.
+Double-tap Control, say what you want. Your Mac does it.
 
 Same idea as OpenAI's Skydive, without the subscription. You bring your own key, and it's **free with Groq**.
 
 <br />
 
 ```
-fn fn fn  →  "open Notes and write a packing list for Goa"  →  done.
+⌃ ⌃  →  "open Notes and write a packing list for Goa"  →  done.
 ```
 
 <br />
@@ -27,7 +27,11 @@ I think it belongs to everyone, so I built it in the open. Read every line, run 
 
 ## What you get
 
-**One key.** Triple-tap **Fn** and talk, hands-free. Or hold Fn and let go. Press again to stop.
+**One key.** Double-tap **Control** and talk, hands-free. Or hold Control and let go. Press again to stop. No clash with the emoji picker, and Control shortcuts (⌃C, ⌃-click) still work.
+
+**It knows you.** A 30-second onboarding tells Kairo your name, what you do and the apps you use. It also learns as you talk (*"remember I prefer Arc"*). Everything stays in `~/.kairo/memory.json`, and you can see, edit or wipe it from the brain icon.
+
+**Made to share.** Every finished task has a *Share this* button: *"I told my Mac '…' and Kairo did it in 4s."*
 
 **Always there.** A tiny glass pill sits at the bottom of your screen, like Wispr Flow. Click it to talk. It springs open into a bubble with a liquid orb that moves with your voice, then shows each step: *Opening Safari*, *Typing*, *Done*.
 
@@ -62,22 +66,20 @@ kairo setup
 
 | Permission | Why |
 |---|---|
-| Accessibility | Read the screen, click, type, watch the Fn key |
+| Accessibility | Read the screen, click, type, watch the Control key |
 | Screen Recording | Screenshots, when text isn't enough |
 | Microphone | Your voice. macOS asks the first time |
 
 Restart the terminal afterwards.
 
-**4. Free up the Fn key.** System Settings → Keyboard → **"Press 🌐 key to" → Do Nothing**.
-
-**5. Go**
+**4. Go**
 
 ```bash
 kairo doctor   # checks everything above
 kairo          # starts Kairo
 ```
 
-Triple-tap **Fn** and say *"turn on dark mode"*.
+The first time, Kairo asks a few questions about you. Then double-tap **Control** and say *"turn on dark mode"*.
 
 <br />
 
@@ -85,11 +87,12 @@ Triple-tap **Fn** and say *"turn on dark mode"*.
 
 | Do this | What happens |
 |---|---|
-| **Triple-tap Fn**, talk | Hands-free. It runs when you go quiet |
-| **Click the pill** | Same as triple-tap |
-| **Hold Fn**, talk, let go | Push-to-talk |
-| **Press Fn** while it works | Stops the task |
-| Fn + another key | Ignored, so your shortcuts still work |
+| **Double-tap Control**, talk | Hands-free. It runs when you go quiet |
+| **Click the pill** | Same as the double-tap |
+| **Hold Control**, talk, let go | Push-to-talk |
+| **Press Control** while it works | Stops the task (and any speech) |
+| Control + another key or a click | Ignored, so your shortcuts still work |
+| *"Remember …"* | Kairo saves it to memory |
 | `kairo "…"` in a terminal | Runs a typed task |
 | `http://127.0.0.1:4747` | Web app: type, watch each step, change settings, quit |
 
@@ -125,7 +128,8 @@ Change them in `kairo setup`, in the web app, or with environment variables (a `
 | `KAIRO_PROVIDER` | `groq` · `anthropic` · `openai` · `openrouter` · `ollama` · `custom` |
 | `KAIRO_MODEL` | Override the model |
 | `GROQ_API_KEY` · `ANTHROPIC_API_KEY` · `OPENAI_API_KEY` · `OPENROUTER_API_KEY` | Keys from the environment instead of the Keychain |
-| `KAIRO_HOTKEY` | `fn` (default) · `right_option` · `right_command` · `ctrl+alt+k` · `off` |
+| `KAIRO_HOTKEY` | `control` (default) · `option` · `command` · `fn` · `right_option` · `ctrl+alt+k` · `off` |
+| `KAIRO_TAPS` | Taps that start talking: `2` (default; `3` for fn) |
 | `KAIRO_PILL` | `on` (default) · `off` hides the pill when Kairo is idle |
 | `KAIRO_SPEAK` | `kokoro` (default, open source, local) · `say` (macOS voice) · `off` |
 | `KAIRO_TTS_VOICE` | Kokoro voice: `af_heart` (default), `af_bella`, `am_michael`, `bf_emma`, `bm_george`… |
@@ -148,7 +152,7 @@ Change them in `kairo setup`, in the web app, or with environment variables (a `
 ## How it works
 
 ```
- Fn key ─► Swift helper ─► mic ─► Whisper (Groq) ─► text
+ ⌃ ⌃ ───► Swift helper ─► mic ─► Whisper (Groq) ─► text
                                                     │
                                                     ▼
                          agent loop ◄──► your model (your key)
@@ -163,7 +167,9 @@ Change them in `kairo setup`, in the web app, or with environment variables (a `
 | `src/agent.js` | The loop: ask the model, run its tools, repeat |
 | `src/tools.js` | What the model can do: `get_ui`, `click`, `type_text`, `press_keys`, `open_app`… |
 | `src/mac/computer.js` | Every interaction with the Mac |
-| `src/mac/helper.swift` | Fn key, microphone, the orb. Compiled once with `swiftc` |
+| `src/mac/helper.swift` | Voice key, microphone, the pill. Compiled once with `swiftc` |
+| `src/memory.js` | What Kairo knows about you (local only) |
+| `src/tts.js` | Spoken answers with Kokoro |
 | `src/stt.js` | Speech-to-text |
 | `src/secrets.js` | Keychain storage |
 | `src/server.js` | Local web app and voice flow |
@@ -178,7 +184,8 @@ Kairo controls your real computer. Treat it that way.
 - It asks before running AppleScript or shell commands. Read-only commands like `ls` or `date` skip the question.
 - It's told never to buy things, send messages, delete files or type passwords unless you asked for exactly that.
 - Web pages can try to trick AI agents (prompt injection). Kairo is told to ignore them, but no model is perfect. Don't leave it unattended on sensitive accounts.
-- Press **Fn**, **Esc** or **Stop** at any time.
+- Press **Control**, **Esc** or **Stop** at any time.
+- Memory never keeps passwords, keys or card numbers, and nothing read from the screen.
 
 Found a security issue? See [SECURITY.md](SECURITY.md).
 
