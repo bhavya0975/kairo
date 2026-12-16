@@ -81,7 +81,8 @@ export async function startServer({ port } = {}) {
   //   any of these while Kairo listens -> finish now; while it works -> stop
   // The mic only turns on once a voice press is certain, never for a plain Fn tap.
   const HOLD_MS = 300; // pressed longer than this = hold
-  const TAP_GAP_MS = 450; // max gap between taps of a triple-tap
+  const TAP_GAP_MS = 650; // max time between the releases of two taps in a triple-tap
+  const debug = process.env.KAIRO_DEBUG ? (...m) => console.log('[kairo]', ...m) : () => {};
   let phase = 'idle'; // idle | listening | transcribing | prompting
   let pressedAt = 0;
   let keyIsDown = false;
@@ -173,13 +174,16 @@ export async function startServer({ port } = {}) {
     const now = Date.now();
     taps = now - lastTapAt < TAP_GAP_MS ? taps + 1 : 1;
     lastTapAt = now;
+    debug('tap', taps);
     if (taps >= 3) {
       taps = 0;
+      debug('triple-tap: activate');
       activate();
     }
   };
 
   const onKey = (ev) => {
+    debug('key', ev, { phase, taps, running: agent.running });
     if (ev === 'down') return onKeyDown();
     if (ev === 'up') return onKeyUp();
     if (ev === 'cancel') {
