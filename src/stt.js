@@ -33,6 +33,20 @@ export async function transcribe(wavPath, stt, signal) {
 const HALLUCINATIONS = /^(thank you( (so much|very much))?( for watching)?[.!]?|thanks( for watching)?[.!]?|you|\.+|bye[.!]?|gracias[.!]?|merci[.!]?|danke[.!]?|obrigad[oa][.!]?|ありがとうございました。?|谢谢[。！]?|subtitles by .*|\[music\]|\(music\)|music|♪+)$/i;
 
 export function cleanTranscript(text) {
-  const t = text.trim();
+  // Whisper sometimes loops on silence: "I have no idea what to do. I have no idea what to do. …"
+  // A sentence said 3+ times is a loop: drop it. A sentence said twice in a row: keep one.
+  const parts = String(text).match(/[^.!?。！？]+[.!?。！？]*/g) || [];
+  const key = (s) => s.toLowerCase().replace(/[^\p{L}\p{N} ]/gu, '').trim();
+  const counts = new Map();
+  for (const p of parts) counts.set(key(p), (counts.get(key(p)) || 0) + 1);
+  const kept = [];
+  for (const p of parts) {
+    const k = key(p);
+    if (!k || counts.get(k) >= 3) continue;
+    if (kept.length && key(kept[kept.length - 1]) === k) continue;
+    if (HALLUCINATIONS.test(p.trim())) continue;
+    kept.push(p.trim());
+  }
+  const t = kept.join(' ').trim();
   return HALLUCINATIONS.test(t) ? '' : t;
 }

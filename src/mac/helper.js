@@ -84,6 +84,10 @@ async function ensureBinary() {
  * or 'click' (the on-screen pill was clicked).
  * Throws if the key can't be watched or registered.
  */
+let active = null;
+/** The running helper (screen reading and drawing need it), or null in the CLI. */
+export const activeHelper = () => active;
+
 export async function startHelper(combo, onKey) {
   const hk = parseHotkey(combo);
   const bin = await ensureBinary();
@@ -92,6 +96,8 @@ export async function startHelper(combo, onKey) {
   let stderr = '';
   child.stderr.on('data', (d) => (stderr += d));
   let recording = null; // { resolve, reject }
+  const ocrWaiting = new Map(); // id -> resolve
+  let ocrId = 0;
   const settle = (fn, value) => {
     const r = recording;
     recording = null;
@@ -102,6 +108,13 @@ export async function startHelper(combo, onKey) {
     lines.on('line', (line) => {
       if (line === 'ready') return resolve();
       if (['down', 'up', 'cancel', 'hotkey', 'click'].includes(line)) return onKey(line);
+      if (line.startsWith('ocr-result ')) {
+        const [, id, json] = line.match(/^ocr-result (\S+) (.*)$/) || [];
+        const done = ocrWaiting.get(id);
+        ocrWaiting.delete(id);
+        try { done?.(JSON.parse(json)); } catch { done?.([]); }
+        return;
+      }
       if (line.startsWith('recorded ')) settle('resolve', line.slice(9));
       else if (line === 'recorded-empty') settle('resolve', null);
       else if (line === 'recorded-cancel') settle('resolve', 'cancel');
@@ -120,7 +133,7 @@ export async function startHelper(combo, onKey) {
     if (!child.killed && child.stdin.writable) child.stdin.write(cmd.replace(/[\r\n]+/g, ' ') + '\n');
   };
   let hideTimer = null;
-  return {
+  const api = {
     mode: hk.mode,
     /**
      * Starts recording. Resolves with a WAV path, null if nothing was said,
@@ -133,7 +146,8 @@ export async function startHelper(combo, onKey) {
         send(`record ${path}`);
       });
     },
-    enableAutoStop: () => send('autostop'),
+    /** Stop by itself after the user stops talking; give up after noSpeechSec of silence. */
+    enableAutoStop: (noSpeechSec) => send(noSpeechSec ? `autostop ${noSpeechSec}` : 'autostop'),
     stopRecording: () => send('stop-record'),
     cancelRecording: () => send('cancel-record'),
     /** mode: listen | think | work | done | error. hideAfter in ms (optional). */
@@ -147,10 +161,27 @@ export async function startHelper(combo, onKey) {
       send('hide');
     },
     sound: (name) => send(`sound ${name}`),
+    /** On-device text recognition of an image. Resolves [{t, x, y, w, h}] normalized 0..1, top-left origin. */
+    ocr(path) {
+      const id = `o${++ocrId}`;
+      return new Promise((resolve) => {
+        ocrWaiting.set(id, resolve);
+        send(`ocr ${id} ${path}`);
+        setTimeout(() => ocrWaiting.has(id) && (ocrWaiting.delete(id), resolve([])), 20000);
+      });
+    },
+    /** Draw on screen: { items: [{type, x, y, w, h, x2, y2, label}], seconds }. Screen points. */
+    draw: (spec) => send(`draw ${JSON.stringify(spec)}`),
+    clearDraw: () => send('clear-draw'),
     /** Keep the small pill on screen all the time (like Wispr Flow). */
     pill: (on, hint = '') => send(`pill ${on ? 'on' : 'off'} ${hint}`.trim()),
-    stop: () => child.kill(),
+    stop: () => {
+      if (active === api) active = null;
+      child.kill();
+    },
   };
+  active = api;
+  return api;
 }
 
 /** The Globe/Fn key setting. Returns null when it's fine for push-to-talk, otherwise what it does now. */

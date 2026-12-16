@@ -81,6 +81,8 @@ export function loadConfig() {
     // Spoken answers: kokoro (free, open source, local) | say (macOS voice) | off.
     speak: ['kokoro', 'say', 'off'].includes(env.KAIRO_SPEAK || saved.speak) ? env.KAIRO_SPEAK || saved.speak : 'kokoro',
     ttsVoice: env.KAIRO_TTS_VOICE || saved.ttsVoice || 'af_heart',
+    // After a spoken answer to a voice request, keep listening a few seconds for a follow-up.
+    converse: (env.KAIRO_CONVERSE ?? String(saved.converse ?? true)) !== 'false' && (env.KAIRO_CONVERSE ?? '') !== 'off',
     // The always-there pill at the bottom of the screen. KAIRO_PILL=off hides it when idle.
     pill: (env.KAIRO_PILL ?? String(saved.pill ?? true)) !== 'off' && (env.KAIRO_PILL ?? String(saved.pill ?? true)) !== 'false',
     // Screenshots need a vision model. Text-only models still work through the UI tree.

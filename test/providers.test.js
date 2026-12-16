@@ -116,3 +116,21 @@ test('shortcut: double-tap control by default, triple-tap fn', async () => {
   const { parseHotkey } = await import('../src/mac/helper.js');
   assert.deepEqual(parseHotkey('control'), { mode: 'mod', key: 'control' });
 });
+
+test('draw: find picks the best on-screen match', async () => {
+  const { bestMatch } = await import('../src/tools.js');
+  const c = [
+    { text: 'Kairo listens for a follow-up after speaking', x: 1, y: 0, w: 9, h: 1 },
+    { text: 'kairo', x: 2, y: 0, w: 5, h: 1 },
+    { text: 'Wi-Fi: On', x: 3, y: 0, w: 5, h: 1 },
+  ];
+  assert.equal(bestMatch('Kairo', c).x, 2);
+  assert.equal(bestMatch('wi-fi', c).x, 3);
+  assert.equal(bestMatch('bluetooth', c), null);
+});
+
+test('voice: Whisper repeat loops removed', async () => {
+  const { cleanTranscript } = await import('../src/stt.js');
+  assert.equal(cleanTranscript('Open Notes. I have no idea. I have no idea. I have no idea.'), 'Open Notes.');
+  assert.equal(cleanTranscript('Open Safari. Thank you.'), 'Open Safari.');
+});

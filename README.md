@@ -35,6 +35,12 @@ I think it belongs to everyone, so I built it in the open. Read every line, run 
 
 **Always there.** A tiny glass pill sits at the bottom of your screen, like Wispr Flow. Click it to talk. It springs open into a bubble with a liquid orb that moves with your voice, then shows each step: *Opening Safari*, *Typing*, *Done*.
 
+**It sees your screen.** Every request carries what you're looking at: the front app, the window and any text you selected. So *"summarize this"* or *"reply to this nicely"* just works. When it needs more, Kairo reads the whole screen with Apple's on-device text recognition. That works for any app, web page, PDF or video frame, even with text-only models, and nothing leaves your Mac for it.
+
+**It draws on your screen.** Ask *"where's the export button?"* or *"how do I turn on Focus?"* and Kairo draws on your screen: boxes, circles, arrows, marker highlights and little numbered notes that draw themselves, then fade away.
+
+**A real conversation.** After it answers out loud, the pill says *Anything else?* and keeps listening for a few seconds, so you can just keep talking. Stay quiet and it goes back to sleep.
+
 **It talks back.** Answers are spoken by [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M), a free open-source voice model that runs on your Mac. No key, nothing leaves your machine.
 
 **Speed.** Kairo reads the screen's buttons and fields as text instead of screenshotting every click, and it takes shortcuts whenever it can.
@@ -93,6 +99,8 @@ The first time, Kairo asks a few questions about you. Then double-tap **Control*
 | **Press Control** while it works | Stops the task (and any speech) |
 | Control + another key or a click | Ignored, so your shortcuts still work |
 | *"Remember …"* | Kairo saves it to memory |
+| *"What's this?"* / *"Where is …?"* | Reads the screen and draws on it to show you |
+| Keep talking after an answer | Follow-up, same conversation |
 | `kairo "…"` in a terminal | Runs a typed task |
 | `http://127.0.0.1:4747` | Web app: type, watch each step, change settings, quit |
 
@@ -131,6 +139,7 @@ Change them in `kairo setup`, in the web app, or with environment variables (a `
 | `KAIRO_HOTKEY` | `control` (default) · `option` · `command` · `fn` · `right_option` · `ctrl+alt+k` · `off` |
 | `KAIRO_TAPS` | Taps that start talking: `2` (default; `3` for fn) |
 | `KAIRO_PILL` | `on` (default) · `off` hides the pill when Kairo is idle |
+| `KAIRO_CONVERSE` | `true` (default): listen for a follow-up after a spoken answer · `false` |
 | `KAIRO_SPEAK` | `kokoro` (default, open source, local) · `say` (macOS voice) · `off` |
 | `KAIRO_TTS_VOICE` | Kokoro voice: `af_heart` (default), `af_bella`, `am_michael`, `bf_emma`, `bm_george`… |
 | `KAIRO_STT_LANGUAGE` | Language hint for Whisper, e.g. `en`, `hi` |

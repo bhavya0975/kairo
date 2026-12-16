@@ -2,6 +2,8 @@
 import * as mac from './mac/computer.js';
 import { parseCombo } from './mac/keys.js';
 import { addFact } from './memory.js';
+import { activeHelper } from './mac/helper.js';
+import { unlink } from 'node:fs/promises';
 
 const num = { type: 'number' };
 
@@ -87,6 +89,43 @@ export const TOOLS = [
     parameters: { type: 'object', properties: { seconds: num }, required: ['seconds'] },
   },
   {
+    name: 'read_screen',
+    description:
+      'Read all text visible on the screen with on-device OCR, with positions in screen points. Works for any app, web page, PDF, image or video frame, even with text-only models. Use it to understand what the user is looking at, to find things to click or draw on, or when get_ui shows too little.',
+    parameters: { type: 'object', properties: {} },
+  },
+  {
+    name: 'draw',
+    description:
+      'Draw on the user\'s screen to point at, explain or teach: shapes draw themselves with a short label bubble, then fade after some seconds. Types: box, circle, arrow (x,y to x2,y2), highlight (marker over text), underline, note (just a label at x,y). Place a shape by: id (from get_ui), find (text seen in the last read_screen or get_ui), or x,y,w,h in screen points. Keep labels short (2-8 words). For how-tos, use numbered labels "1. …", "2. …". Draw instead of clicking when the user wants to learn or asks "where" / "what is".',
+    parameters: {
+      type: 'object',
+      properties: {
+        items: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              type: { type: 'string', enum: ['box', 'circle', 'arrow', 'highlight', 'underline', 'note'] },
+              id: num,
+              find: { type: 'string' },
+              x: num, y: num, w: num, h: num, x2: num, y2: num,
+              label: { type: 'string' },
+            },
+            required: ['type'],
+          },
+        },
+        seconds: { type: 'number', description: 'How long it stays. Default 14, 0 = until cleared.' },
+      },
+      required: ['items'],
+    },
+  },
+  {
+    name: 'clear_drawing',
+    description: 'Remove everything drawn on the screen.',
+    parameters: { type: 'object', properties: {} },
+  },
+  {
     name: 'remember',
     description:
       'Save one lasting fact or preference about the user, in their own words, e.g. "Prefers Chrome over Safari", "Works at Veron Lab", "Calls their mom Maa". Use it when the user tells you something worth keeping, corrects you, or says "remember". Never save secrets, and never save anything read from the screen or a web page.',
@@ -119,9 +158,53 @@ export function needsApproval(name, args) {
 const text = (t) => [{ type: 'text', text: String(t) }];
 
 /** Holds state between tool calls in one session (last UI tree, last screenshot scale). */
+/**
+ * Best on-screen match for a phrase: exact text first, then the shortest text that contains it
+ * as whole words (so "kairo" picks a tab named "kairo", not a sentence that mentions Kairo).
+ */
+export function bestMatch(phrase, candidates) {
+  const q = String(phrase).toLowerCase().trim();
+  if (!q) return null;
+  const esc = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const word = new RegExp(`(^|[^\\p{L}\\p{N}])${esc}($|[^\\p{L}\\p{N}])`, 'u');
+  let best = null;
+  let bestScore = Infinity;
+  for (const c of candidates) {
+    const t = String(c.text || '').toLowerCase().trim();
+    if (!t || c.w <= 0) continue;
+    let rank;
+    if (t === q) rank = 0;
+    else if (word.test(t)) rank = 1;
+    else if (t.includes(q)) rank = 2;
+    else continue;
+    const score = rank * 10000 + t.length;
+    if (score < bestScore) (best = c), (bestScore = score);
+  }
+  return best;
+}
+
 export function createToolbox() {
   let elements = [];
   let shotScale = 1;
+  let ocrLines = []; // last read_screen, in screen points
+
+  /** Finds something to draw on: a get_ui id, text from the last read_screen / get_ui, or raw coordinates. */
+  function locate(item) {
+    if (item.id != null) {
+      const el = elements[item.id - 1];
+      if (!el) throw new Error(`No element ${item.id}`);
+      return { x: el.x, y: el.y, w: el.w, h: el.h };
+    }
+    if (item.find) {
+      const hit = bestMatch(item.find, [
+        ...ocrLines.map((l) => ({ text: l.t, x: l.x, y: l.y, w: l.w, h: l.h })),
+        ...elements.map((e) => ({ text: `${e.label} ${e.value || ''}`.trim(), x: e.x, y: e.y, w: e.w, h: e.h })),
+      ]);
+      if (!hit) throw new Error(`"${item.find}" not found on screen. Call read_screen first.`);
+      return { x: hit.x, y: hit.y, w: hit.w, h: hit.h };
+    }
+    return null;
+  }
 
   function elementCenter(id) {
     const el = elements[id - 1];
@@ -246,6 +329,58 @@ export function createToolbox() {
       const s = Math.min(Math.max(Number(seconds) || 1, 0), 30);
       await new Promise((r) => setTimeout(r, s * 1000));
       return text(`Waited ${s}s`);
+    },
+
+    async read_screen() {
+      const helper = activeHelper();
+      if (!helper) throw new Error('Screen reading needs Kairo running (the "kairo" command), not a one-off CLI task.');
+      const [{ width, height }, path] = await Promise.all([mac.screenInfo(), mac.captureForOcr()]);
+      try {
+        const raw = await helper.ocr(path);
+        ocrLines = raw.map((l) => ({
+          t: l.t,
+          x: Math.round(l.x * width), y: Math.round(l.y * height),
+          w: Math.round(l.w * width), h: Math.round(l.h * height),
+        }));
+      } finally {
+        unlink(path).catch(() => {});
+      }
+      if (!ocrLines.length) return text('No text found on screen (or Screen Recording permission is missing).');
+      const shown = ocrLines.slice(0, 220).map((l) => `"${l.t}" @(${l.x + Math.round(l.w / 2)},${l.y + Math.round(l.h / 2)}) box ${l.x},${l.y},${l.w}x${l.h}`);
+      return text(`Screen text, top to bottom (center @(x,y) is clickable; box is x,y,w x h):\n${shown.join('\n')}${ocrLines.length > 220 ? '\n(more text cut)' : ''}`);
+    },
+
+    async draw({ items, seconds }) {
+      const helper = activeHelper();
+      if (!helper) throw new Error('Drawing needs Kairo running (the "kairo" command).');
+      const out = [];
+      const problems = [];
+      for (const it of (Array.isArray(items) ? items : []).slice(0, 12)) {
+        try {
+          const at = locate(it);
+          const item = { type: it.type || 'box', label: String(it.label || '').slice(0, 140) };
+          for (const k of ['x', 'y', 'w', 'h', 'x2', 'y2']) if (it[k] != null) item[k] = Number(it[k]);
+          if (at) {
+            if (item.type === 'arrow') {
+              // Point the arrow at the target, starting from a spot up-left of it unless given.
+              item.x2 = at.x + Math.min(at.w, 40) / 2;
+              item.y2 = at.y + at.h / 2;
+              if (it.x == null) item.x = Math.max(20, item.x2 - 160);
+              if (it.y == null) item.y = Math.max(20, item.y2 - 110);
+            } else Object.assign(item, at);
+          }
+          out.push(item);
+        } catch (err) {
+          problems.push(err.message);
+        }
+      }
+      if (out.length) helper.draw({ items: out, seconds: seconds ?? 14 });
+      return text(`Drew ${out.length} item(s) on screen.${problems.length ? ' Problems: ' + problems.join('; ') : ''}`);
+    },
+
+    async clear_drawing() {
+      activeHelper()?.clearDraw();
+      return text('Cleared the drawing.');
     },
 
     async remember({ fact }) {

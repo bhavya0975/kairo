@@ -110,6 +110,35 @@ export async function screenshot() {
   }
 }
 
+/** Full-resolution capture of the main display (for on-device OCR). Caller deletes the file. */
+export async function captureForOcr() {
+  const path = join(tmpdir(), `kairo-ocr-${process.pid}-${Date.now()}.png`);
+  await run('screencapture', ['-x', '-m', '-t', 'png', path]);
+  return path;
+}
+
+/** What the user is looking at right now: front app, window, and any selected text. */
+export async function liveContext() {
+  return runJxa(`
+    const se = Application('System Events');
+    const p = se.processes.whose({ frontmost: true })[0];
+    let app = '', win = '', sel = '';
+    try { app = p.name(); } catch (e) {}
+    try {
+      for (const w of p.windows()) {
+        let main = false;
+        try { main = w.attributes.byName('AXMain').value(); } catch (e) {}
+        if (main) { win = w.name() || ''; break; }
+      }
+    } catch (e) {}
+    try {
+      const f = p.attributes.byName('AXFocusedUIElement').value();
+      sel = f.attributes.byName('AXSelectedText').value() || '';
+    } catch (e) {}
+    return { app, window: win, selection: String(sel).slice(0, 2000) };
+  `).catch(() => ({ app: '', window: '', selection: '' }));
+}
+
 const MOUSE = `
   ObjC.import('CoreGraphics');
   function post(type, x, y, button, clicks) {

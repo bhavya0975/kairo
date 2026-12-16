@@ -32,6 +32,7 @@
 import AVFoundation
 import Carbon
 import Cocoa
+import Vision
 
 setvbuf(stdout, nil, _IOLBF, 0)
 func emit(_ s: String) {
@@ -46,6 +47,7 @@ final class Recorder {
   var timer: Timer?
   var heard = false
   var autoStop = false
+  var noSpeechLimit: Double = 7  // seconds of silence before giving up (hands-free)
   var started = Date()
   var lastLoud = Date()
   var path = ""
@@ -72,6 +74,7 @@ final class Recorder {
       rec = r
       heard = false
       autoStop = false
+      noSpeechLimit = 7
       level = 0
       started = Date()
       lastLoud = Date()
@@ -94,7 +97,7 @@ final class Recorder {
     }
     let elapsed = now.timeIntervalSince(started)
     if autoStop {
-      if !heard && elapsed > 7 { stop() }  // nothing said
+      if !heard && elapsed > noSpeechLimit { stop() }  // nothing said
       else if heard && now.timeIntervalSince(lastLoud) > 1.4 { stop() }  // finished talking
     }
     if elapsed > 120 { stop() }  // hard cap
@@ -496,6 +499,239 @@ final class Orb {
 
 let orb = Orb()
 
+// MARK: - Seeing the screen: on-device text recognition (Apple Vision, no network)
+
+func ocr(id: String, path: String) {
+  DispatchQueue.global(qos: .userInitiated).async {
+    var out: [[String: Any]] = []
+    if let img = NSImage(contentsOfFile: path), let cg = img.cgImage(forProposedRect: nil, context: nil, hints: nil) {
+      let req = VNRecognizeTextRequest()
+      req.recognitionLevel = .accurate
+      req.usesLanguageCorrection = true
+      try? VNImageRequestHandler(cgImage: cg, options: [:]).perform([req])
+      for o in req.results ?? [] {
+        guard let c = o.topCandidates(1).first else { continue }
+        let b = o.boundingBox  // normalized, origin bottom-left
+        out.append(["t": c.string, "x": b.minX, "y": 1 - b.maxY, "w": b.width, "h": b.height])
+      }
+    }
+    let json = (try? JSONSerialization.data(withJSONObject: out)).flatMap { String(data: $0, encoding: .utf8) } ?? "[]"
+    DispatchQueue.main.async { emit("ocr-result \(id) \(json)") }
+  }
+}
+
+// MARK: - Drawing on the screen: boxes, circles, arrows, highlights and notes that draw themselves
+
+/// Top-left origin, same as click coordinates.
+final class FlippedView: NSView {
+  override var isFlipped: Bool { true }
+}
+
+final class Overlay {
+  var panel: NSPanel?
+  var root: CALayer?
+  var clearTimer: Timer?
+  let ink = NSColor(red: 1, green: 0.216, blue: 0.373, alpha: 1)  // vivid pink-red: readable on light and dark
+  let marker = NSColor(red: 1, green: 0.84, blue: 0.04, alpha: 0.32)
+
+  func ensure() -> CALayer {
+    let screen = NSScreen.screens.first ?? NSScreen.main!
+    if panel == nil {
+      let p = NSPanel(contentRect: screen.frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+      p.level = .screenSaver
+      p.isOpaque = false
+      p.backgroundColor = .clear
+      p.hasShadow = false
+      p.ignoresMouseEvents = true
+      p.hidesOnDeactivate = false
+      p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+      let v = FlippedView(frame: NSRect(origin: .zero, size: screen.frame.size))
+      v.wantsLayer = true
+      p.contentView = v
+      panel = p
+      root = v.layer
+    }
+    panel!.setFrame(screen.frame, display: false)
+    panel!.contentView!.frame = NSRect(origin: .zero, size: screen.frame.size)
+    panel!.alphaValue = 1
+    panel!.orderFrontRegardless()
+    return root!
+  }
+
+  func num(_ d: [String: Any], _ k: String) -> CGFloat? {
+    if let v = d[k] as? Double { return CGFloat(v) }
+    if let v = d[k] as? Int { return CGFloat(v) }
+    return nil
+  }
+
+  func stroke(_ path: CGPath, width: CGFloat = 3.5, delay: CFTimeInterval, duration: CFTimeInterval = 0.55) -> CAShapeLayer {
+    let l = CAShapeLayer()
+    l.path = path
+    l.fillColor = nil
+    l.strokeColor = ink.cgColor
+    l.lineWidth = width
+    l.lineCap = .round
+    l.lineJoin = .round
+    l.shadowColor = NSColor.black.cgColor
+    l.shadowOpacity = 0.45
+    l.shadowRadius = 3
+    l.shadowOffset = .zero
+    l.strokeEnd = 1
+    let a = CABasicAnimation(keyPath: "strokeEnd")
+    a.fromValue = 0
+    a.toValue = 1
+    a.duration = duration
+    a.beginTime = CACurrentMediaTime() + delay
+    a.fillMode = .backwards
+    a.timingFunction = CAMediaTimingFunction(controlPoints: 0.4, 0, 0.2, 1)
+    l.add(a, forKey: "draw")
+    return l
+  }
+
+  /// A dark glass speech bubble with white text that pops in.
+  func bubble(_ text: String, near p: CGPoint, above: Bool, delay: CFTimeInterval, in bounds: CGSize) -> CALayer {
+    let font = NSFont.systemFont(ofSize: 14, weight: .semibold)
+    let maxW: CGFloat = 320
+    let size = (text as NSString).boundingRect(with: NSSize(width: maxW, height: 400), options: [.usesLineFragmentOrigin], attributes: [.font: font]).size
+    let w = ceil(size.width) + 22, h = ceil(size.height) + 14
+    var x = p.x, y = above ? p.y - h - 8 : p.y + 8
+    x = max(8, min(x, bounds.width - w - 8))
+    y = max(8, min(y, bounds.height - h - 8))
+    let b = CALayer()
+    b.frame = CGRect(x: x, y: y, width: w, height: h)
+    b.backgroundColor = NSColor(white: 0.07, alpha: 0.92).cgColor
+    b.cornerRadius = 10
+    b.borderWidth = 0.75
+    b.borderColor = NSColor(white: 1, alpha: 0.18).cgColor
+    b.shadowColor = NSColor.black.cgColor
+    b.shadowOpacity = 0.4
+    b.shadowRadius = 10
+    b.shadowOffset = CGSize(width: 0, height: 4)
+    let accent = CALayer()
+    accent.frame = CGRect(x: 0, y: 0, width: 3.5, height: h)
+    accent.backgroundColor = ink.cgColor
+    accent.cornerRadius = 1.75
+    b.addSublayer(accent)
+    let t = CATextLayer()
+    t.frame = CGRect(x: 12, y: 7, width: w - 20, height: h - 14)
+    t.string = NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: NSColor.white])
+    t.isWrapped = true
+    t.contentsScale = NSScreen.main?.backingScaleFactor ?? 2
+    b.addSublayer(t)
+    let pop = CASpringAnimation(keyPath: "transform.scale")
+    pop.fromValue = 0.6
+    pop.toValue = 1
+    pop.stiffness = 300
+    pop.damping = 16
+    pop.duration = pop.settlingDuration
+    pop.beginTime = CACurrentMediaTime() + delay
+    pop.fillMode = .backwards
+    let fade = CABasicAnimation(keyPath: "opacity")
+    fade.fromValue = 0
+    fade.toValue = 1
+    fade.duration = 0.2
+    fade.beginTime = CACurrentMediaTime() + delay
+    fade.fillMode = .backwards
+    b.add(pop, forKey: "pop")
+    b.add(fade, forKey: "fade")
+    return b
+  }
+
+  /// items: [{type: box|circle|arrow|highlight|underline|note, x, y, w, h, x2, y2, label}], seconds
+  func draw(_ json: String) {
+    guard let data = json.data(using: .utf8), let spec = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
+    let items = spec["items"] as? [[String: Any]] ?? []
+    let seconds = (spec["seconds"] as? Double) ?? 14
+    let keep = (spec["keep"] as? Bool) ?? false
+    let root = ensure()
+    if !keep { root.sublayers?.forEach { $0.removeFromSuperlayer() } }
+    let bounds = root.bounds.size
+    CATransaction.begin()
+    for (i, it) in items.prefix(12).enumerated() {
+      let delay = Double(i) * 0.35
+      let type = it["type"] as? String ?? "box"
+      let x = num(it, "x") ?? 0, y = num(it, "y") ?? 0
+      let w = num(it, "w") ?? 0, h = num(it, "h") ?? 0
+      let label = (it["label"] as? String ?? it["text"] as? String ?? "").trimmingCharacters(in: .whitespaces)
+      var anchor = CGPoint(x: x, y: y)
+      var above = true
+      switch type {
+      case "circle":
+        let r = CGRect(x: x, y: y, width: w, height: h).insetBy(dx: -10, dy: -8)
+        root.addSublayer(stroke(CGPath(ellipseIn: r, transform: nil), delay: delay))
+        anchor = CGPoint(x: r.minX, y: r.minY)
+      case "arrow":
+        let x2 = num(it, "x2") ?? x, y2 = num(it, "y2") ?? y
+        let path = CGMutablePath()
+        path.move(to: CGPoint(x: x, y: y))
+        let mid = CGPoint(x: (x + x2) / 2, y: (y + y2) / 2)
+        let dx = x2 - x, dy = y2 - y
+        path.addQuadCurve(to: CGPoint(x: x2, y: y2), control: CGPoint(x: mid.x - dy * 0.15, y: mid.y + dx * 0.15))
+        root.addSublayer(stroke(path, delay: delay))
+        let ang = atan2(y2 - (mid.y + dx * 0.15), x2 - (mid.x - dy * 0.15))
+        let head = CGMutablePath()
+        let L: CGFloat = 16
+        head.move(to: CGPoint(x: x2 - L * cos(ang - 0.45), y: y2 - L * sin(ang - 0.45)))
+        head.addLine(to: CGPoint(x: x2, y: y2))
+        head.addLine(to: CGPoint(x: x2 - L * cos(ang + 0.45), y: y2 - L * sin(ang + 0.45)))
+        root.addSublayer(stroke(head, delay: delay + 0.45, duration: 0.18))
+        anchor = CGPoint(x: x - 20, y: y)
+        above = y2 >= y
+      case "highlight":
+        let hl = CALayer()
+        hl.frame = CGRect(x: x - 4, y: y - 2, width: w + 8, height: h + 4)
+        hl.backgroundColor = marker.cgColor
+        hl.cornerRadius = 4
+        hl.anchorPoint = CGPoint(x: 0, y: 0.5)
+        hl.position = CGPoint(x: x - 4, y: y + h / 2)
+        let grow = CABasicAnimation(keyPath: "transform.scale.x")
+        grow.fromValue = 0
+        grow.toValue = 1
+        grow.duration = 0.45
+        grow.beginTime = CACurrentMediaTime() + delay
+        grow.fillMode = .backwards
+        grow.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        hl.add(grow, forKey: "grow")
+        root.addSublayer(hl)
+      case "underline":
+        let path = CGMutablePath()
+        path.move(to: CGPoint(x: x, y: y + h + 3))
+        path.addLine(to: CGPoint(x: x + w, y: y + h + 3))
+        root.addSublayer(stroke(path, delay: delay, duration: 0.4))
+      case "note":
+        break
+      default:  // box
+        let r = CGRect(x: x, y: y, width: w, height: h).insetBy(dx: -6, dy: -5)
+        root.addSublayer(stroke(CGPath(roundedRect: r, cornerWidth: 9, cornerHeight: 9, transform: nil), delay: delay))
+        anchor = CGPoint(x: r.minX, y: r.minY)
+        if r.minY < 60 { anchor = CGPoint(x: r.minX, y: r.maxY); above = false }
+      }
+      if !label.isEmpty {
+        root.addSublayer(bubble(label, near: anchor, above: type == "note" ? false : above, delay: delay + (type == "note" ? 0 : 0.4), in: bounds))
+      }
+    }
+    CATransaction.commit()
+    clearTimer?.invalidate()
+    if seconds > 0 {
+      clearTimer = Timer.scheduledTimer(withTimeInterval: seconds, repeats: false) { [weak self] _ in self?.clear() }
+    }
+  }
+
+  func clear() {
+    clearTimer?.invalidate()
+    guard let p = panel, p.isVisible else { return }
+    NSAnimationContext.runAnimationGroup({ ctx in
+      ctx.duration = 0.35
+      p.animator().alphaValue = 0
+    }, completionHandler: { [weak self] in
+      self?.root?.sublayers?.forEach { $0.removeFromSuperlayer() }
+      p.orderOut(nil)
+    })
+  }
+}
+
+let overlay = Overlay()
+
 // MARK: - Microphone permission
 
 func withMicrophone(_ go: @escaping () -> Void) {
@@ -519,6 +755,13 @@ func handle(_ line: String) {
     withMicrophone { recorder.start(path) }
   case "autostop":
     recorder.autoStop = true
+    if parts.count >= 2, let sec = Double(parts[1]) { recorder.noSpeechLimit = max(2, min(15, sec)) }
+  case "ocr" where parts.count >= 3:
+    ocr(id: parts[1], path: parts[2])
+  case "draw" where parts.count >= 2:
+    overlay.draw(parts[1...].joined(separator: " "))
+  case "clear-draw":
+    overlay.clear()
   case "stop-record":
     recorder.stop()
   case "cancel-record":

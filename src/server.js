@@ -62,7 +62,13 @@ export async function startServer({ port } = {}) {
     a.on('done', ({ text }) => {
       helper?.sound('Glass');
       helper?.show('done', text || 'Done.', 6000);
-      if (text) setTimeout(() => speaker.speak(text), 250); // after the chime
+      if (!text) return;
+      const source = current?.source;
+      setTimeout(async () => {
+        const finished = await speaker.speak(text); // after the chime
+        // Real-time conversation: answer out loud, then listen for a follow-up.
+        if (finished && cfg.converse && source === 'voice' && cfg.stt && helper && phase === 'idle' && !agent.running) listen(true, true);
+      }, 250);
     });
     a.on('done', ({ steps, seconds }) => {
       try {
@@ -119,18 +125,18 @@ export async function startServer({ port } = {}) {
     }
   };
 
-  const listen = async (free) => {
+  const listen = async (free, followUp = false) => {
     phase = 'listening';
     handsFree = free;
     const file = join(tmpdir(), `kairo-voice-${process.pid}-${Date.now()}.wav`);
     try {
-      helper.sound('Tink');
-      helper.show('listen', free ? 'Listening…' : '');
+      if (!followUp) helper.sound('Tink');
+      helper.show('listen', followUp ? 'Anything else?' : free ? 'Listening…' : '');
       const recording = helper.record(file);
-      if (free) helper.enableAutoStop();
+      if (free) helper.enableAutoStop(followUp ? 4 : undefined);
       const recorded = await recording;
       if (recorded === 'cancel') return helper.hide();
-      if (!recorded) return helper.show('error', "Didn't hear anything", 2000);
+      if (!recorded) return followUp ? helper.hide() : helper.show('error', "Didn't hear anything", 2000);
       phase = 'transcribing';
       helper.sound('Pop');
       helper.show('think');
@@ -448,6 +454,10 @@ function describeTool(name, args = {}) {
     case 'run_applescript': return 'Running AppleScript';
     case 'run_shell': return 'Running a command';
     case 'wait': return 'Waiting';
+    case 'read_screen': return 'Reading the screen';
+    case 'draw': return 'Showing you';
+    case 'clear_drawing': return 'Clearing';
+    case 'remember': return 'Remembering that';
     default: return name;
   }
 }

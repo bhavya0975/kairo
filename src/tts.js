@@ -189,16 +189,17 @@ export class Speaker {
     });
   }
 
-  /** Speaks text, stopping anything already playing. Never throws. */
+  /** Speaks text, stopping anything already playing. Resolves true if it finished uninterrupted. Never throws. */
   async speak(text) {
-    if (this.mode === 'off') return;
+    if (this.mode === 'off') return true;
     this.stop();
     const gen = this.gen;
     const clean = speakable(text);
-    if (!clean) return;
+    if (!clean) return true;
     if (this.mode === 'say' || !this.ready) {
       if (this.mode === 'kokoro') this.prepare();
-      return this.play('say', [clean]);
+      await this.play('say', [clean]);
+      return gen === this.gen;
     }
     // Ask for every sentence now (the worker makes them in order); play each as it lands.
     const files = sentences(clean).map((s) => this.synth(s).catch(() => null));
@@ -208,6 +209,7 @@ export class Speaker {
       if (gen === this.gen) await this.play('afplay', [file]);
       unlink(file).catch(() => {});
     }
+    return gen === this.gen;
   }
 
   stop() {
